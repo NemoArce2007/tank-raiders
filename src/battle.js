@@ -1,0 +1,600 @@
+/* 坦克奇兵 · 岛屿战役
+   All positions use terrain cells. 60 Hz fixed-step rules are independent of the canvas. */
+'use strict';
+const W=29,H=33,CX=W/2,CY=H/2,TAU=Math.PI*2,R=.635,DT=1/60;
+const clip=(n,a,b)=>Math.max(a,Math.min(n,b)),sq=n=>n*n,len=Math.hypot,
+      dist=(a,b)=>len(a.x-b.x,a.y-b.y),aim=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x),
+      delta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a)),index=(x,y)=>Math.floor(y)*W+Math.floor(x),
+      mid=i=>({x:i%W+.5,y:Math.floor(i/W)+.5}),pad=n=>String(n).padStart(2,'0');
+function randomStream(seed){return function(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}}
+const KIT={
+  ap:['穿甲弹','单发两格伤害，可击穿钢板','#ef7528'],
+  spread:['散弹','一次三发，贴近敌人威力更大','#feac24'],
+  repair:['修复弹','散射伤敌，也能给队友回血','#00bbaa'],
+  heal:['急救包','立即恢复三格耐久','#1ed565'],
+  ghost:['伪装','隐身八秒，开火时短暂显形','#9066fc'],
+  breach:['战术破坏','拾取绿色铲子，同时拆掉双方的基地护墙','#148849'],
+  jump:['雷霆突击','向前跳跃，落地向四周发射炮弹','#408bff']
+};
+const STAGES=[
+  ['浅滩前哨','从左路包抄，普通弹可以打穿红方基地的黄砖。','击毁 4 辆敌车',p=>p.kills>=4],
+  ['双桥水道','河道挡车不挡炮，抢先占领桥头。','完成 3 连击',p=>p.best>=3],
+  ['青藤峡谷','草丛可以隐蔽车身，开火会暴露位置。','拾取 3 件道具',p=>p.items>=3],
+  ['余晖港口','利用加速带穿过交叉火力。','击毁 7 辆敌车',p=>p.kills>=7],
+  ['潮汐要塞','击破金色空投，跳过水道直取基地。','发动 1 次雷霆突击',p=>p.jumps>0],
+  ['风暴之眼','夺取穿甲弹，从侧翼切开钢铁防线。','完成 5 连击',p=>p.best>=5]
+];
+const GOALS=['赢得战斗','摧毁敌方基地'];
+const DROPS=[100,70,40,20];
+const ENEMY_SKILL=[.07,.236,.402,.568,.679,.753];
+// Time is in seconds and distances are measured in individual brick widths.
+const TUNE={drive:4.45,shell:12.35,ap:14,reach:8.15,tap:.13,repeat:.16,reload:.90};
+function cameraScale(w,h){
+  return Math.max(w/35.5,h/25,Math.min(w/29.2,h/18.8));
+}
+const GARAGE=[
+  {name:'标准型',color:0,hp:6,speed:1,gun:'',hint:'六格耐久，普通炮。靠走位和战场补给取胜。'},
+  {name:'重装型',color:3,hp:8,speed:.84,gun:'',hint:'装甲更厚，适合顶住火力守基地。'},
+  {name:'散射型',color:4,hp:5,speed:1,gun:'spread',hint:'一次发射三枚炮弹，贴近敌人再开火。'},
+  {name:'穿甲型',color:5,hp:4,speed:.94,gun:'ap',hint:'单发两格伤害。先凿开钢板，再攻击基地。'},
+  {name:'支援型',color:6,hp:6,speed:.96,gun:'repair',hint:'修复弹命中友军能回血，命中敌军能造成伤害。'}
+];
+function loadout(id=0,points=0){
+  if(!Number.isInteger(id)||!GARAGE[id])id=0;
+  const spec=GARAGE[id],xp=id?Math.max(0,Math.floor(+points||0)):0,lv=xp>=6?3:xp>=2?2:1;
+  return {...spec,id,xp,lv,hp:spec.hp+(id===1?lv-1:0),rounds:spec.gun?2+2*lv:0};
+}
+const experience=(won)=>won?2:1;
+// Legacy scores have no mode tags. Keep them as a separate, read-only page.
+function profile(data={}){
+  data=data||{};
+  const flag=(k,def)=>typeof data[k]==='boolean'?data[k]:def;
+  const num=n=>Number.isSafeInteger(n)&&n>=0?n:0;
+  const stats=(s={})=>({
+    level:Math.min(STAGES.length-1,num(s.level??data.level)),
+    games:num(s.games),wins:num(s.wins),total:num(s.total),best:num(s.best),
+    record:STAGES.map((_,i)=>{
+      const r=s.record?.[i];
+      return r?{kills:num(r.kills),stars:[0,1,2].map(k=>!!r.stars?.[k])}:null;
+    })
+  });
+  const legacy=data.legacy||(data.games||(Array.isArray(data.record)&&data.record.some(Boolean))?data:null);
+  return {
+    sound:flag('sound',true),auto:flag('auto',false),assist:flag('assist',true),radar:flag('radar',false),
+    vehicle:loadout(data.vehicle).id||1,xp:GARAGE.map((_,i)=>Math.min(6,num(data.xp?.[i]))),
+    classic:stats(data.classic||{}),extended:stats(data.extended||{}),legacy:legacy?stats(legacy):null
+  };
+}
+function recordResult(cfg,m){
+  const s=m.extended?cfg.extended:cfg.classic,old=s.record[m.l],t=m.hero,r=m.result,won=r.win===0;
+  s.games++;s.wins+=+won;s.total+=t.kills;s.best=Math.max(s.best,t.best);
+  s.record[m.l]={kills:Math.max(old?.kills||0,t.kills),stars:r.stars.map((b,i)=>!!(b||old?.stars[i]))};
+  if(m.extended&&m.kit.id)cfg.xp[m.kit.id]=Math.min(6,m.kit.xp+experience(won));
+}
+// . sand, b brick, s steel, ~ pool, g foliage, > accelerator, h base steel, f breakable yellow base bricks
+function makeMap(level){
+  const cells=Array(W*H).fill('.');
+  const rect=(x,y,w,h,c)=>{for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)cells[index(i,j)]=c};
+  const pair=(x,y,w,h,c)=>{rect(x,y,w,h,c);rect(W-x-w,H-y-h,w,h,c)};
+  const mirror=(x,y,w,h,c)=>{pair(x,y,w,h,c);pair(W-x-w,y,w,h,c)};
+  switch(level){
+    case 0:
+      mirror(0,6,5,2,'~');mirror(5,6,2,2,'b');mirror(8,8,3,2,'g');
+      pair(17,6,3,1,'s');pair(10,6,2,1,'b');
+      mirror(1,10,2,4,'g');mirror(6,11,2,3,'b');pair(8,12,2,2,'b');
+      mirror(11,12,2,2,'s');pair(16,10,3,2,'b');pair(21,5,2,2,'>');
+      pair(2,16,4,2,'b');pair(9,16,2,2,'g');rect(13,16,3,1,'b');
+      break;
+    case 1:
+      pair(0,6,4,3,'g');pair(7,6,3,2,'s');pair(18,6,4,2,'b');
+      mirror(11,9,2,2,'b');pair(20,10,2,3,'s');pair(4,10,3,2,'>');
+      mirror(0,15,5,3,'~');rect(10,15,9,3,'~');rect(13,15,3,3,'g');
+      pair(1,13,3,2,'b');pair(7,13,2,2,'b');pair(17,13,2,2,'g');pair(24,10,3,2,'g');
+      break;
+    case 2:
+      mirror(2,5,2,4,'s');mirror(8,7,3,2,'b');pair(5,6,3,3,'g');
+      pair(12,9,5,2,'g');pair(17,9,2,2,'b');pair(2,11,4,3,'~');
+      pair(22,11,6,2,'g');pair(8,12,3,2,'s');pair(10,14,1,3,'b');pair(12,15,2,2,'>');
+      pair(3,16,4,2,'g');pair(19,13,2,2,'g');pair(20,16,3,1,'b');rect(14,16,1,1,'g');
+      break;
+    case 3:
+      mirror(3,6,5,1,'b');pair(9,5,2,3,'g');pair(20,9,2,2,'>');
+      pair(0,10,7,2,'~');pair(6,11,1,3,'s');pair(22,11,7,2,'b');
+      pair(10,10,4,2,'s');pair(14,10,3,2,'b');pair(17,12,2,2,'g');
+      pair(2,14,2,2,'>');pair(9,14,3,2,'b');pair(14,14,1,2,'b');
+      pair(22,16,4,1,'g');pair(12,16,2,1,'s');break;
+    case 4:
+      pair(1,5,5,2,'s');mirror(7,7,2,2,'>');pair(17,6,2,2,'b');
+      pair(0,10,9,2,'~');pair(13,10,7,2,'~');pair(23,8,3,3,'g');
+      pair(10,11,2,2,'b');pair(19,12,3,1,'s');pair(3,14,3,2,'g');
+      rect(8,15,13,3,'~');rect(12,15,5,3,'.');rect(14,16,1,1,'b');
+      pair(22,15,2,1,'b');pair(26,16,3,1,'~');break;
+    case 5:
+      pair(1,5,3,3,'~');pair(6,6,4,2,'b');pair(17,6,2,2,'g');pair(22,6,4,2,'s');
+      pair(2,10,4,2,'>');pair(8,10,3,2,'s');pair(12,9,5,2,'b');
+      pair(20,10,3,3,'~');pair(26,10,2,3,'g');pair(5,14,3,2,'b');
+      pair(10,13,2,3,'g');pair(12,13,3,1,'s');pair(17,13,2,2,'b');
+      pair(0,16,3,1,'s');pair(9,16,1,2,'b');rect(13,16,3,1,'>');break;
+  }
+  pair(11,0,2,4,'h');pair(16,0,2,4,'h');pair(13,3,3,1,'h');
+  // A breakable flank for each base. Rotate the whole fortification by 180°.
+  pair(11,0,2,2,'f');
+  return cells;
+}
+const solid=c=>'bshf~'.includes(c),hard=c=>c==='s'||c==='h',brick=c=>c==='b'||c==='f';
+const inside=(x,y,r=0)=>x>=r&&x<W-r&&y>=r&&y<H-r;
+const touches=(x,y,i,j,r)=>sq(x-clip(x,i,i+1))+sq(y-clip(y,j,j+1))<r*r;
+class Battle{
+  constructor(level=0,seed=Date.now(),emit=()=>{},options={}){
+    this.extended=options.mode==='extended';
+    this.mode=this.extended?'extended':'classic';
+    this.kit=this.extended?loadout(options.vehicle,options.xp):loadout(0);
+    this.l=level; this.rand=randomStream(seed);this.emit=emit;
+    this.map=makeMap(level);this.change=0; this.time=120;this.elapsed=0;
+    this.left=120;this.first=-1;this.score=[0,0];this.result=null;
+    this.bases=[0,1].map(team=>({x:CX,y:team?1.5:H-1.5,hp:4,team,hit:0,base:true}));
+    this.shots=[];this.loot=[];this.boxes=[];this.drops=[];this.tanks=[];this.open=false;this.demolition=null;
+    this.terrainCosts=new Uint8Array(W*H);this.rev=-1;this.stamps=new Int32Array(W*H);
+    this.trace=new Int32Array(W*H);this.cost=new Float32Array(W*H);this.stamp=0;
+    for(let id=0;id<6;id++){
+      const team=Number(id>=3),slot=id%3,m=id===0?this.kit.hp:3;
+      const tank={id,team,slot,player:id===0,max:m,name:['我','飞鱼','阿栗','黑鸦','大熊','闪电'][id],kills:0,deaths:0,best:0,streak:0,items:0,jumps:0,baseHits:0,bricks:0,damage:0};
+      this.tanks.push(tank);this.spawn(tank,true);
+    }
+    this.hero=this.tanks[0];
+  }
+  spawn(t,initial){
+    const k=t.team?-1:1,dir=t.team?Math.PI/2:-Math.PI/2;
+    const spots=[[CX-6*k, CY+15*k],[CX,CY+11*k],[CX+6*k,CY+15*k],[CX+9*k,CY+13*k],[CX-9*k,CY+13*k]];
+    const [x,y]=[...spots.slice(t.slot),...spots.slice(0,t.slot)].find(([x,y])=>this.clear(x,y)&&!this.tanks.some(o=>o!==t&&o.hp>0&&dist(o,{x,y})<R*2))||spots[t.slot];
+    Object.assign(t,{x,y,angle:dir,face:dir,hp:t.max,ammo:4,reload:0,dead:0,cd:0,hit:0,gun:t.player?this.kit.gun:'',reserve:t.player?this.kit.rounds:0,jump:false,ghost:0,reveal:0,boost:0,protect:initial?0:1.85,fly:null,walk:0,moving:false,fire:0,ai:{tick:.05+.1*this.rand(),yaw:dir,v:0,wait:.36,flank:(t.slot-1)*k,roam:0,hold:0,lock:-1,burst:0,blocked:0,depart:1.4+this.rand()*.45},vx:0,vy:0});
+    if(!initial)this.emit('spawn',t);
+  }
+  clear(x,y,skipBoxes=false){
+    if(!inside(x,y,R))return false;
+    for(let j=Math.floor(y-R);j<=y+R;j++)for(let i=Math.floor(x-R);i<=x+R;i++)
+      if(solid(this.map[j*W+i])&&touches(x,y,i,j,R))return false;
+    if(this.bases.some(b=>dist({x,y},b)<1.77))return false;
+    return skipBoxes||!this.boxes.some(b=>dist({x,y},b)<1.35);
+  }
+  move(t,dx,dy){
+    const x=t.x+dx,y=t.y+dy;
+    if(this.clear(x,y)){t.x=x;t.y=y;return}
+    if(dx&&this.clear(x,t.y))t.x=x;
+    if(dy&&this.clear(t.x,y))t.y=y;
+    // Slide around corners of single blocks when steering close to an edge.
+    if(Math.abs(dy)<.001&&dx&&t.x!==x){
+      for(const s of [-1,1])if(this.clear(x,t.y+s*.42)&&this.clear(t.x,t.y+s*Math.abs(dx))){t.y+=s*Math.abs(dx);break}
+    }else if(Math.abs(dx)<.001&&dy&&t.y!==y){
+      for(const s of [-1,1])if(this.clear(t.x+s*.42,y)&&this.clear(t.x+s*Math.abs(dy),t.y)){t.x+=s*Math.abs(dy);break}
+    }
+  }
+  // Visibility stays team-based. A shot breaks cover for a short time.
+  visible(t,team){
+    if(!t.hp||t.team===team||t.reveal>0||t.fly)return true;
+    if(t.ghost>0)return false;
+    return this.map[index(t.x,t.y)]!=='g'||this.tanks.some(o=>o.team===team&&o.hp&&dist(t,o)<2.15);
+  }
+  line(a,b,canAP=false,flank=false){
+    const d=dist(a,b),n=Math.ceil(d*5);
+    for(let i=1;i<n;i++){
+      const c=this.map[index(a.x+(b.x-a.x)*i/n,a.y+(b.y-a.y)*i/n)];
+      if(c==='b'||(c==='f'&&!flank)||(!canAP&&hard(c)))return false;
+    }
+    return !this.boxes.some(q=>q!==b&&dist(a,q)<d-.3&&Math.abs(delta(aim(a,b),aim(a,q)))<Math.atan2(.73,dist(a,q)));
+  }
+  guided(t,angle){
+    let best=.201,answer=angle;
+    for(const o of [...this.tanks,...this.bases,...this.boxes]){
+      if(!o.hp||o.team===t.team||o.fly||dist(o,t)>TUNE.reach+.4||(o.ai&&!this.visible(o,t.team)))continue;
+      const dir=aim(t,o),diff=Math.abs(delta(angle,dir))+.002*dist(o,t);
+      if(diff<best&&this.line(t,o,t.gun==='ap',o.base)){best=diff;answer=dir}
+    }
+    return answer;
+  }
+  // A navigation vertex lies between four cells, so a two-cell corridor fits a tank.
+  nav(){
+    if(this.rev===this.change)return;
+    this.rev=this.change;
+    for(let y=1;y<H;y++)for(let x=1;x<W;x++){
+      const i=y*W+x;
+      let v=1;
+      for(const k of [i,i-1,i-W,i-W-1]){
+        const c=this.map[k]; if(hard(c)||c==='~')v=255;else if(brick(c)&&v===1)v=7;
+      }
+      if(this.bases.some(b=>sq(b.x-x)+sq(b.y-y)<3.2))v=255;
+      this.terrainCosts[i]=v;
+    }
+  }
+  waypoint(t,g){
+    this.nav();
+    const cost=this.cost,seen=this.stamps,path=this.trace,code=++this.stamp,grid=this.terrainCosts;
+    let start=-1,goal=-1,minS=1e3,minG=1e3;
+    for(let y=1;y<H;y++)for(let x=1;x<W;x++){
+      const i=y*W+x;if(grid[i]===255)continue;
+      const ds=sq(t.x-x)+sq(t.y-y)+(grid[i]===7?1:0),dg=sq(g.x-x)+sq(g.y-y);
+      if(ds<minS){minS=ds;start=i} if(dg<minG){minG=dg;goal=i}
+    }
+    if(goal<0||start<0||start===goal)return g;
+    const heap=[],gx=goal%W,gy=goal/W|0;
+    function push(i,f){
+      let k=heap.length; const v={i,f};
+      while(k>0){const p=(k-1)>>1;if(heap[p].f<=f)break; heap[k]=heap[p];k=p}
+      heap[k]=v;
+    }
+    function pop(){
+      const top=heap[0],v=heap.pop(); if(heap.length){
+        let k=0;
+        while(2*k+1<heap.length){
+          let a=k*2+1;if(a+1<heap.length&&heap[a+1].f<heap[a].f)a++;
+          if(heap[a].f>=v.f)break;heap[k]=heap[a];k=a;
+        }
+        heap[k]=v;
+      }
+      return top.i;
+    }
+    cost[start]=0;seen[start]=code;push(start,0);
+    let best=start,closest=1e4;
+    while(heap.length){
+      const i=pop();if(seen[i]===-code)continue;
+      seen[i]=-code;const x=i%W,y=i/W|0,h=sq(gx-x)+sq(gy-y);
+      if(h<closest){best=i;closest=h}if(!h)break;
+      for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
+        if(!(a||b)||x+a<1||x+a>=W||y+b<1||y+b>=H)continue;
+        const j=i+a+b*W;if(seen[j]===-code||grid[j]===255)continue;
+        if(a&&b&&(grid[i+a]===255||grid[i+b*W]===255))continue;
+        const c=cost[i]+grid[j]*(a&&b?1.41:1);
+        if(seen[j]!==code||cost[j]>c){
+          cost[j]=c;path[j]=i;seen[j]=code;
+          push(j,c+Math.sqrt(sq(gx-x-a)+sq(gy-y-b))*1.16);
+        }
+      }
+    }
+    if(best===start)return g;
+    const nodes=[];
+    while(best!==start){nodes.push({x:best%W,y:best/W|0});best=path[best]}
+    for(let j=Math.max(0,nodes.length-4);j<nodes.length-1;j++){
+      const p=nodes[j],n=Math.ceil(dist(t,p)*4);
+      let ok=true;
+      for(let r=1;r<=n;r++)if(!this.clear(t.x+(p.x-t.x)*r/n,t.y+(p.y-t.y)*r/n,true)){ok=false;break}
+      if(ok)return p;
+    }
+    return nodes[nodes.length-1];
+  }
+  decide(t){
+    const a=t.ai,r=this.rand,home=this.bases[t.team],base=this.bases[1-t.team],k=t.team?1:-1;
+    const q=t.player ? .59 : t.team ? ENEMY_SKILL[this.l] : .18+this.l*.055;
+    const nearest=(arr,from=t)=>arr.reduce((b,c)=>!b||dist(c,from)<dist(b,from)?c:b,null);
+    const visible=this.tanks.filter(o=>o.hp&&o.team!==t.team&&!o.fly&&this.visible(o,t.team));
+    const foe=nearest(visible),d=foe?dist(t,foe):Infinity,front=dist(t,base);
+    const targets=visible.filter(o=>o.protect<.15&&dist(t,o)<7.6&&this.line(t,o));
+    const sight=targets.find(o=>o.id===a.lock)||nearest(targets);
+    const ally=t.gun==='repair'?nearest(this.tanks.filter(o=>o.team===t.team&&o!==t&&o.hp&&o.hp<o.max&&dist(t,o)<6&&this.line(t,o))):null;
+    const box=nearest(this.boxes),item=nearest(this.loot.filter(o=>o.type!=='heal'||t.hp<t.max));
+    const inLane=front<7.6&&this.line(t,base,false,true);
+    const danger=nearest(visible,home),guard=t.slot===2&&danger&&dist(danger,home)<7.5;
+    const canSiege=this.open||t.gun==='ap'||inLane;
+    const canFlank=!canSiege&&t.slot!==2&&k*(t.x-CX)>2.5&&front<15;
+    // Keep a destination for several seconds. Stay in the current lane until
+    // cover breaks, an item becomes accessible, or the patrol reaches a turn.
+    if(a.roam<=0||!a.goal||dist(t,a.goal)<1.05||a.blocked>1.05){
+      a.roam=2.2+r()*2.6;
+      if(a.goal&&r()<.33)a.flank=clip(a.flank+(r()>.5?1:-1),-1,1);
+      if(a.blocked>1.05){a.flank=r()>.5?-1:1;a.blocked=0}
+      const lane=a.flank*6.3+(r()-.5)*6;
+      // Patrol cars seldom abandon a fight to attack a distant base.
+      // A trailing team is more likely to take the exposed flank.
+      const behind=this.score[t.team]<this.score[1-t.team];
+      const urgency=this.open ? (behind ? .28 : .18) : canSiege ? .115 : behind ? .105 : .05;
+      a.rush=(canSiege||canFlank)&&r()<urgency*(t.slot===2?.08:.23+q*.52);
+      a.side=a.rush&&!canSiege;
+      a.goal={x:clip(CX+lane,2,W-2),y:CY+k*(r()*8.2-(t.slot===2?6:2.2))};
+      if(r()<.25){a.hold=.19+r()*.16;a.v=0}
+    }
+    let goal=a.goal;
+    if(a.rush)goal=a.side?{x:CX+k*6,y:base.y}:{x:CX,y:base.y-k*4.5};
+    if(guard)goal=danger;
+    if(foe&&d<5.6&&q>.53&&a.hold<=0&&!sight&&!a.rush)goal=foe;
+    if(box&&dist(t,box)<5.2&&!t.gun&&d>4)goal=box;
+    if(item&&dist(t,item)<4.1&&d>2.9)goal=item;
+    if(a.depart>0&&!a.blocked&&this.clear(t.x,t.y+k*.24)){
+      a.v=1;a.yaw=Math.PI/2*k;return;
+    }
+    a.depart=0;
+    const z=this.drops.find(z=>dist(t,z)<1.65&&z.wait<.8);
+    if(z&&r()<.25+q*.7){a.yaw=aim(z,t);a.hold=.4;a.v=1;return}
+    if(a.lock!==(sight?.id??-1)){
+      a.lock=sight?.id??-1;a.burst=0;
+      if(sight)a.wait=Math.max(a.wait,(.4+r()*.48)*(1-.74*q));
+    }
+    const canAim=a.rush?front<7.7&&this.line(t,base,t.gun==='ap',true):(inLane&&front<5.65&&(!sight||d>5));
+    const target=canAim?base:sight||ally||(box&&goal===box&&this.line(t,box)?box:null);
+    if(t.jump&&(d<5.6||canAim)&&a.wait<=0){
+      t.angle=aim(t,canAim?base:foe);this.leap(t);a.wait=.65;return;
+    }
+    if(target&&t.ammo&&a.wait<=0){
+      const lead=dist(t,target)/TUNE.shell*Math.max(0,q-.27);
+      const error=target.ai?.485-.38*q:target.base?.064:.048;
+      const angle=Math.atan2(target.y-t.y+(target.vy||0)*lead,target.x-t.x+(target.vx||0)*lead)+(r()*2-1)*error;
+      a.yaw=angle;t.angle=angle;this.fire(t,angle);
+      // A short stop or a rolling shot, followed by a stretch of driving.
+      a.v=target.ai&&d>2.25&&r()<.54?1:0;
+      a.hold=a.v?.32:.18+r()*.16;
+      if(!a.burst&&t.ammo&&r()<(target.ai?.1+q*.41:.43)){
+        a.burst=1;a.wait=.19+r()*.12;
+      }else{
+        a.burst=0;
+        a.wait=target.ai?(1.20+r()*.78)*(1-.69*q):(target.base?1.04-q*.55:.67);
+      }
+      return;
+    }
+    if(target&&!target.ai&&(!target.base||a.rush)&&t.ammo&&a.wait<.68){a.yaw=aim(t,target);a.v=0;return}
+    if(a.hold>0&&a.blocked<.14)return;
+    if(q>.66&&r()<q*.42){
+      const missile=this.shots.find(b=>b.t.team!==t.team&&dist(t,b)<4.1&&Math.abs(delta(b.dir,aim(b,t)))<.22);
+      if(missile){a.yaw=missile.dir+(r()<.5?-1:1)*Math.PI/2;a.v=1;a.hold=.38;return}
+    }
+    a.v=1;
+    if(d<2.1&&foe&&!a.rush){
+      // Pass to the side of the opponent instead of pursuing the hull centre.
+      a.yaw=aim(t,foe)+(a.flank||k)*(1.15+r()*.9);a.hold=.44+r()*.36;
+    }else{
+      const next=this.waypoint(t,goal),bearing=aim(t,next);
+      const axis=Math.round(bearing/(Math.PI/2))*Math.PI/2;
+      a.yaw=Math.abs(delta(axis,bearing))<.36&&!a.blocked?axis:bearing;
+      a.hold=.31+r()*.36;
+      if(dist(t,goal)<.8)a.v=0;
+    }
+    if(t.ammo&&a.wait<=0){
+      for(let r=.5;r<2.8;r+=.22){
+        const x=t.x+Math.cos(a.yaw)*r,y=t.y+Math.sin(a.yaw)*r;
+        if(!inside(x,y))break;
+        const c=this.map[index(x,y)];
+        if(c==='b'||((c==='f'||(hard(c)&&t.gun==='ap'))&&dist(t,home)>6)||this.boxes.some(b=>dist({x,y},b)<.75)){
+          t.angle=a.yaw;this.fire(t,t.angle);a.wait=.34;return;
+        }
+        if(hard(c))break;
+      }
+      if(a.blocked>.24){
+        let near=box&&dist(t,box)<2.6?box:null;
+        if(!near)for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
+          const v=index(t.x+i,t.y+j);
+          if(this.map[v]==='b'&&dist(t,mid(v))<2.25&&(!near||dist(t,mid(v))<dist(t,near)))near=mid(v);
+        }
+        if(near){a.yaw=aim(t,near);t.angle=a.yaw;this.fire(t,a.yaw);a.wait=.4}
+        else{a.yaw+=(a.flank||k)*1.57;a.hold=.42}
+      }
+    }
+  }
+  fire(t,dir,repeat=false){
+    if(!t.hp||t.cd>0||t.ammo<=0||t.fly)return;
+    t.ammo--;t.cd=t.player?(repeat?TUNE.repeat:TUNE.tap):.15;t.reveal=1.05;t.fire=.125;
+    const multi=t.gun==='spread'||t.gun==='repair';
+    for(const off of multi?[-.22,0,.22]:[0])this.shell(t,dir+off,t.gun,TUNE.reach);
+    if(t.reserve>0&&--t.reserve===0)t.gun='';
+    this.emit('shot',t);
+  }
+  shell(t,dir,kind,range){
+    const ap=kind==='ap',v=ap?TUNE.ap:TUNE.shell,offset=.50;
+    this.shots.push({x:t.x+offset*Math.cos(dir),y:t.y+offset*Math.sin(dir),dx:Math.cos(dir)*v,dy:Math.sin(dir)*v,life:(range-offset)/v,t,dir,kind,ap});
+  }
+  leap(t){
+    if(!t.jump||!t.hp||t.fly)return;
+    for(let r=5.5;r>.4;r-=.15){
+      const x=t.x+Math.cos(t.angle)*r,y=t.y+Math.sin(t.angle)*r;
+      if(!this.clear(x,y))continue;
+      t.fly={sx:t.x,sy:t.y,x,y,p:0};t.jump=false;t.jumps++;t.reveal=1;
+      this.emit('jump',t);return;
+    }
+  }
+  collect(t,o){
+    t.items++;const type=o.type;
+    if(['spread','ap','repair'].includes(type)){t.gun=type;t.reserve=0;t.ammo=4;t.reload=0}
+    if(type==='heal')t.hp=Math.min(t.hp+3,t.max);
+    if(type==='ghost'){t.ghost=8;t.reveal=0}
+    if(type==='jump')t.jump=true;
+    if(type==='breach')this.unlock(t);
+    this.emit('item',{...o,t});
+  }
+  unlock(t){
+    if(this.open)return;
+    this.open=true;this.demolition={name:t.name,team:t.team,left:this.left};
+    for(let i=0;i<this.map.length;i++){
+      const c=this.map[i];
+      if(c==='f'||c==='h'){
+        this.map[i]='.';this.emit('debris',{...mid(i),brick:brick(c),gold:c==='f'});
+      }
+    }
+    this.change++;this.emit('open',this.demolition);
+  }
+  hurt(o,n,killer){
+    if(o.hp<=0||o.fly||(killer&&o.protect>0))return;
+    o.hp=Math.max(0,o.hp-n);o.hit=.14;o.reveal=.55;
+    if(killer)killer.damage+=n;
+    this.emit('hit',{o,killer,n});
+    if(o.base){
+      killer.baseHits+=n;
+      if(!o.hp){this.emit('boom',o);this.finish(1-o.team,'基地被摧毁')}
+    }else if(!o.hp){
+      this.emit('boom',o);o.deaths++;o.dead=5;o.streak=0;
+      if(killer){
+        if(this.first<0)this.first=killer.team;
+        this.score[killer.team]++;killer.kills++;
+        killer.best=Math.max(killer.best,++killer.streak);
+      }
+      this.emit('kill',{o,killer});
+    }
+  }
+  contact(b){
+    if(!inside(b.x,b.y))return true;
+    const t=b.t,cell=index(b.x,b.y);
+    let i=cell,c=this.map[i];
+    // An earlier long shot can leave a one-cell slit that fits the shell but
+    // traps the tracks. Only the muzzle at point-blank range can chip its rim.
+    if(!solid(c)&&b.kind!=='jump'&&dist(t,b)<1.35&&Math.min(Math.abs(b.dx),Math.abs(b.dy))<1.5){
+      const horizontal=Math.abs(b.dx)>Math.abs(b.dy);
+      const step=horizontal?W:1,side=horizontal?b.y:b.x;
+      const first=(side%1<.5?-step:step);
+      if((horizontal||i%W>0&&i%W<W-1)&&solid(this.map[i-first])&&solid(this.map[i+first])){
+        const edge=this.map[i+first]==='b'?i+first:i-first;
+        if(this.map[edge]==='b'){i=edge;c='b'}
+      }
+    }
+    if(brick(c)||hard(c)){
+      if(brick(c)||b.ap){
+        this.map[i]='.';this.change++;t.bricks++;
+        this.emit('debris',{...mid(i),brick:brick(c),gold:c==='f'});
+        // At close range the shell also clips the next brick across the tank's width.
+        // A single-file breach is narrower than the tracks.
+        if(i===cell&&brick(c)&&dist(t,b)<3.6){
+          const horiz=Math.abs(b.dx)>Math.abs(b.dy),step=horiz?W:1;
+          const side=horiz?b.y:b.x,first=(side-Math.floor(side)<.49999?-1:1);
+          for(const sign of [first,-first]){
+            const j=i+sign*step;
+            if(this.map[j]!==c||(!horiz&&Math.floor(j/W)!==Math.floor(i/W)))continue;
+            this.map[j]='.';this.emit('debris',{...mid(j),brick:true,gold:c==='f'});t.bricks++;break;
+          }
+        }
+        if(c==='b'&&this.rand()<.275){
+          // Rare items can also drop during the opening moves.
+          const n=this.rand();
+          const shovel=n>=.93&&!this.open&&!this.loot.some(o=>o.type==='breach');
+          const type=shovel?'breach':n<.26?'heal':n<.43?'ghost':n<.65?'spread':n<.82?'ap':'repair';
+          this.loot.push({...mid(i),type,life:23});
+        }
+      }else this.emit('spark',b);
+      return true;
+    }
+    for(const o of this.boxes)if(Math.abs(b.x-o.x)<.82&&Math.abs(b.y-o.y)<.82){
+      o.hp-=b.ap?2:1;o.hit=.15;this.emit('spark',b);
+      if(o.hp<=0){
+        this.boxes.splice(this.boxes.indexOf(o),1);this.emit('unbox',o);
+        this.loot.push({x:o.x,y:o.y,type:o.type,life:29});
+      }
+      return true;
+    }
+    const base=this.bases[1-t.team];
+    if(dist(b,base)<1.23){
+      this.hurt(base,b.ap?2:1,t);return true;
+    }
+    for(const o of this.tanks){
+      if(o===t||o.hp===0||o.fly||dist(o,b)>.8)continue;
+      if(o.team===t.team){
+        if(b.kind==='repair'&&o.hp<o.max){o.hp++;this.emit('heal',o);return true}
+        continue;
+      }
+      if(o.protect>0)this.emit('spark',b);
+      this.hurt(o,b.ap?2:1,t);return true;
+    }
+    return false;
+  }
+  drop(round){
+    const centers=[[6,23],[11,18],[18,11],[23,6]];
+    for(let j=0;j<2;j++)for(let z=0;z<70;z++){
+      const x=clip(centers[round][j]+Math.floor(this.rand()*9-4),2,W-3)+.5;
+      const y=CY+(j?1:-1)*(1+Math.floor(this.rand()*5));
+      const type=(j===round%2&&(round>0||this.l===4))?'jump':['ap','spread','ap','repair','spread'][Math.floor(this.rand()*5)];
+      if(!this.clear(x,y)||this.drops.some(d=>dist(d,{x,y})<4)||this.boxes.some(d=>dist(d,{x,y})<2.8))continue;
+      this.drops.push({x,y,wait:2.25,hp:4,hit:0,type});break;
+    }
+    this.emit('supply',{round});
+  }
+  finish(win,why){
+    if(this.result)return;
+    const p=this.hero,stars=[win===0,win===0&&this.bases[1].hp===0,win===0&&STAGES[this.l][3](p)];
+    this.result={win,why,stars};this.emit('finish',this.result);
+  }
+  step(keys={}){
+    if(this.result)return;
+    const dt=DT;
+    this.elapsed++;this.time=Math.max(0,120-this.elapsed/60);
+    const prev=this.left;this.left=Math.ceil(this.time);
+    if(prev!==this.left){
+      if(DROPS.includes(this.left))this.drop(DROPS.indexOf(this.left));
+      if(this.left<=10&&this.left>0)this.emit('tick',{});
+    }
+    for(const o of this.bases)o.hit=Math.max(0,o.hit-dt);
+    for(const o of this.boxes)o.hit=Math.max(0,o.hit-dt);
+    for(let i=this.drops.length-1;i>=0;i--){
+      const z=this.drops[i];z.wait-=dt;
+      if(z.wait<=0){
+        for(const t of this.tanks)if(t.hp&&!t.fly&&dist(t,z)<1.36)this.hurt(t,t.hp,null);
+        this.drops.splice(i,1);this.boxes.push(z);this.emit('land',z);
+      }
+    }
+    for(let i=this.loot.length-1;i>=0;i--){
+      const o=this.loot[i];o.life-=dt;
+      const t=this.tanks.find(t=>t.hp&&!t.fly&&dist(t,o)<1.12);
+      if(t)this.collect(t,o);
+      if(t||o.life<=0)this.loot.splice(i,1);
+    }
+    for(const t of this.tanks){
+      if(!t.hp){t.dead-=dt;if(t.dead<.00001)this.spawn(t,false);continue}
+      for(const k of ['cd','hit','fire','boost','protect','ghost','reveal'])t[k]=Math.max(0,t[k]-dt);
+      if(t.ammo<4){
+        t.reload+=dt/(TUNE.reload*(t.player?1:1.28-.045*this.l));
+        if(t.reload>=1-1e-9){t.ammo++;t.reload=t.ammo===4?0:t.reload-1}
+      }
+      if(t.fly){
+        const f=t.fly;f.p+=dt/.36;const k=Math.min(f.p,1);
+        t.x=f.sx+(f.x-f.sx)*k;t.y=f.sy+(f.y-f.sy)*k;
+        if(k===1){
+          if(!this.clear(t.x,t.y)){t.x=f.sx;t.y=f.sy}
+          t.fly=null;
+          for(let i=0;i<18;i++)this.shell(t,i*TAU/18,'jump',6.5);
+          this.emit('blast',t);t.protect=.38;
+        }
+        continue;
+      }
+      let speed=0,dir=t.angle;
+      if(this.map[index(t.x,t.y)]==='>')t.boost=1.02;
+      if(t.player&&!keys.bot){
+        speed=clip(len(keys.x||0,keys.y||0),0,1);
+        if(speed>.04)t.angle=dir=Math.atan2(keys.y,keys.x);
+        if(keys.aim!=null)t.angle=keys.aim;
+        if(keys.leap)this.leap(t);
+        if(keys.shoot&&!t.cd)this.fire(t,keys.assist!==false?this.guided(t,t.angle):t.angle,keys.repeat);
+        speed*=TUNE.drive*this.kit.speed;
+      }else{
+        const a=t.ai;
+        a.tick-=dt;a.wait-=dt;a.roam-=dt;a.hold-=dt;a.depart-=dt;
+        if(a.tick<=0){
+          a.tick=.24+this.rand()*.085-this.l*.024;
+          this.decide(t);
+        }
+        t.angle=dir=a.yaw;
+        speed=(t.team?4.02+.066*this.l:4.09+.035*this.l)*a.v;
+      }
+      t.face+=delta(t.face,t.angle)*.57;
+      if(t.fly)continue;
+      speed*=t.boost>0?1.48:1;
+      const x=t.x,y=t.y;
+      if(speed)this.move(t,Math.cos(dir)*speed*dt,Math.sin(dir)*speed*dt);
+      t.vx=(t.x-x)/dt;t.vy=(t.y-y)/dt;
+      const travel=len(t.x-x,t.y-y);
+      t.walk+=travel;t.moving=travel>.002;
+      t.ai.blocked=speed&&travel<.012?(t.ai.blocked||0)+dt:0;
+    }
+    for(let i=0;i<this.tanks.length;i++){
+      const a=this.tanks[i];if(!a.hp||a.fly)continue;
+      for(let j=i+1;j<this.tanks.length;j++){
+        const b=this.tanks[j];if(!b.hp||b.fly)continue;
+        const d=dist(a,b);if(d>=1.32)continue;
+        const off=(1.32-d)*.32,dir=aim(a,b),dx=Math.cos(dir)*off,dy=Math.sin(dir)*off;
+        this.move(a,-dx,-dy);this.move(b,dx,dy);
+      }
+    }
+    for(let i=this.shots.length-1;i>=0;i--){
+      const b=this.shots[i];b.life-=dt;b.x+=b.dx*dt;b.y+=b.dy*dt;
+      if(b.life<0){this.emit('expire',b);this.shots.splice(i,1)}
+      else if(this.contact(b))this.shots.splice(i,1);
+      if(this.result)return;
+    }
+    if(!this.time){
+      const diff=this.score[0]-this.score[1];
+      if(diff)this.finish(diff>0?0:1,'时间到，击毁数较多的一方获胜');
+      else this.finish(this.first,this.first<0?'双方均无击毁记录':'击毁数相同，首杀方获胜');
+    }
+  }
+}
+if(typeof module!=='undefined')module.exports={Battle,STAGES,makeMap,W,H,DT,R,KIT,TUNE,GARAGE,loadout,experience,cameraScale,profile,recordResult};

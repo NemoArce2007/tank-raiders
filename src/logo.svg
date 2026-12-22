@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 302">
+<defs>
+<linearGradient id="lt" x2="0" y2="1"><stop stop-color="white"/><stop offset=".49" stop-color="#fff"/><stop offset=".5" stop-color="#d9faff"/><stop offset="1" stop-color="#9cdfff"/></linearGradient>
+<linearGradient id="gd" x2="0" y2="1"><stop stop-color="#fff9a0"/><stop offset=".2" stop-color="#ffed43"/><stop offset=".5" stop-color="#ffdd20"/><stop offset=".51" stop-color="#ffbd16"/><stop offset="1" stop-color="#ff9220"/></linearGradient>
+<path id="w" d="M0 0H100V16H17ZM24 22H100V36H40ZM49 42H100V54H63Z" />
+<path id="logoStar" d="M0 -33 10 -12 34 -10 17 6 21 30 0 18 -21 30 -17 6 -34 -10 -10 -12Z"/>
+<path id="wing" d="M-5 0H-123L-102 14H-4ZM-6 20H-94L-75 32H-4ZM-3 38H-67L-53 47H-3Z"/>
+<path id="a" fill-rule="evenodd" d="M16 1H39V34H52V54H39V93L52 89V111L0 127V102L16 98V54H2V34H16Z M56 6H135V108H56Z M78 26V46H113V26Z M78 65V87H113V65Z M50 114H141V135H50Z"/>
+<path id="b" fill-rule="evenodd" d="M59 0H84V14H140V35H84V44H127V97H99V111L103 115H117L120 102H141L138 125L127 136H87L75 125V97H61L54 117L33 134L4 139V117L20 114L34 103L36 97H14V44H59V35H2V14H59Z M38 63V78H103V63Z"/>
+<path id="c" fill-rule="evenodd" d="M59 1H85L83 10H137V29H94L136 43V58H139V77H128V124L116 137H80V119H101L104 116V77H2V58H6V43L47 29H5V10H57Z M35 58H111L70 43Z M12 83H92V126H34V133H12Z M34 99V110H69V99Z"/>
+<path id="d" fill-rule="evenodd" d="M20 11L125 1V22L44 30V39H134V60H117V79H141V100H2V79H20Z M44 60V79H93V60Z M33 105H65L38 137H3Z M77 105H110L141 137H107Z"/>
+<g id="L"><use href="#a"/><use href="#b" x="148"/></g>
+<g id="R"><use href="#c" x="297"/><use href="#d" x="445"/></g>
+<g id="all"><use href="#L"/><use href="#R"/></g>
+</defs>
+<g transform="translate(0,3)" stroke="#0a2148" stroke-linejoin="round">
+<g transform="translate(326 25)">
+<g stroke-width="9" fill="#ff9516"><use href="#wing"/><use href="#wing" transform="scale(-1 1)"/></g>
+<g stroke="none" fill="url(#gd)"><use href="#wing"/><use href="#wing" transform="scale(-1 1)"/></g>
+<use href="#logoStar" y="14" stroke-width="11" fill="url(#gd)"/>
+<use href="#logoStar" y="14" stroke-width="2" stroke="#fff8a1" fill="url(#gd)"/>
+<path d="M0 -11V14L-17 38L-13 19L-26 7L-7 6Z" fill="#fff6ac" stroke="none"/>
+</g>
+<path d="M120 198H524L480 279H147Z" fill="#0b2351" stroke-width="6"/>
+<g transform="translate(44 71) skewX(-8)">
+<use href="#all" y="18" stroke-width="25" fill="#0a2148"/>
+<use href="#all" y="6" stroke-width="24" fill="#0a2148"/>
+<use href="#all" stroke-width="20" fill="#0a2148"/>
+<use href="#L" y="14" stroke-width="6" fill="#216cc4"/>
+<use href="#R" y="14" stroke-width="6" fill="#ba371c"/>
+<use href="#L" y="8" stroke-width="6" fill="#388ced"/>
+<use href="#R" y="8" stroke-width="6" fill="#e4511c"/>
+<g stroke-width="3"><use href="#L" stroke="#f6ffff" fill="url(#lt)"/><use href="#R" stroke="#fff198" fill="url(#gd)"/></g>
+</g>
+<g fill="url(#gd)" stroke="none" transform="translate(318 254)">
+<g transform="translate(-140 0) scale(.33)"><use href="#logoStar"/></g>
+<g transform="translate(139 0) scale(.33)"><use href="#logoStar"/></g>
+</g>
+<g stroke="none" font-weight="1000" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="27" letter-spacing="3" text-anchor="middle" fill="#fff8d7">
+<text x="317" y="264" transform="translate(36 0) skewX(-8)">3V3 · 人机闯关</text>
+</g>
+</g></svg>

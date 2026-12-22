@@ -1,0 +1,203 @@
+const assert=require('node:assert/strict'),{Battle,STAGES,W,H,DT,GARAGE,TUNE,cameraScale,loadout,experience,profile,recordResult}=require('./battle.js');
+function test(name,run){run();console.log('PASS',name)}
+const fixture=()=>{
+ const b=new Battle(0,3881);
+ b.tanks=[b.hero];b.hero.x=14.5;b.hero.y=14.5;b.map.fill('.');return b
+};
+const wait=(b,n)=>{while(n-->0)b.step()};
+test('four round bursts, cooldown and progressive reload',()=>{
+  const b=fixture();
+  for(let i=0;i<4;i++){b.step({shoot:true});assert.equal(b.hero.ammo,3-i);wait(b,8)}
+  b.step({shoot:true});assert.equal(b.hero.ammo,0);wait(b,19);assert.equal(b.hero.ammo,1);wait(b,180);assert.equal(b.hero.ammo,4)
+});
+test('camera coverage, unboosted travel, shell speed and reach',()=>{
+ const s=cameraScale(1920,1080);
+ assert.ok(Math.abs(1920/s-33.42)<.01&&Math.abs(1080/s-18.8)<.01);
+ const b=fixture(),p=b.hero;p.x=7.5;
+ for(let n=0;n<54;n++)b.step({x:0,y:-1});
+ assert.ok(Math.abs(p.y-(14.5-4.005))<.0001);
+ b.step({shoot:true});const sh=b.shots[0];assert.ok(Math.abs(sh.dy+12.35)<1e-6);
+ wait(b,36);assert.equal(b.shots.length,1);assert.ok(p.y-sh.y>8);b.step();assert.equal(b.shots.length,0);
+ for(const aspect of [[320,800],[932,430],[1366,768],[3840,960]]){
+  const [x,y]=aspect,s=cameraScale(x,y);assert.ok(x/s<=35.501&&y/s<=25.001);
+ }
+});
+test('fire intervals and first reload from empty magazine',()=>{
+ for(const repeat of [false,true]){
+  const b=fixture(),times=[];b.emit=e=>{if(e==='shot')times.push(b.elapsed)};
+  for(let i=0;i<55;i++)b.step({shoot:true,repeat});
+  assert.deepEqual(times,repeat?[1,11,21,31,55]:[1,9,17,25,55])
+ }
+});
+test('fixed standard kit, local upgrades, special bursts and respawn',()=>{
+ assert.equal(loadout(0,999).hp,6);assert.equal(loadout(0,999).lv,1);
+ assert.equal(experience(false),1);assert.equal(experience(true),2);
+ assert.deepEqual([0,1,2,5,6].map(n=>loadout(1,n).hp),[8,8,9,9,10]);
+ for(const id of [2,3,4]){
+  assert.deepEqual([0,2,6].map(n=>loadout(id,n).rounds),[4,6,8]);
+  const b=new Battle(0,997,()=>{},{mode:'extended',vehicle:id}),p=b.hero;
+  assert.equal(p.gun,GARAGE[id].gun);assert.equal(p.ammo,4);
+  assert.ok(b.tanks.slice(1).every(t=>t.gun===''&&t.max===3));b.tanks=[p];
+  for(let i=0;i<4;i++){b.step({shoot:true});wait(b,7);assert.equal(p.reserve,3-i)}
+  assert.equal(p.gun,'');b.collect(p,{type:'repair'});b.step({shoot:true});assert.equal(p.gun,'repair');assert.equal(p.reserve,0);
+  b.hurt(p,100,null);wait(b,300);assert.equal(p.gun,GARAGE[id].gun);assert.equal(p.ammo,4);assert.equal(p.reserve,4)
+ }
+});
+test('2018 training ignores saved vehicle and XP even after respawn',()=>{
+ for(let i=0;i<6;i++){
+  const b=new Battle(i,99,()=>{},{vehicle:i%4+1,xp:6,timed:true});
+  assert.equal(b.mode,'classic');assert.equal(b.left,120);assert.equal(b.kit.id,0);
+  assert.equal(b.hero.y,b.bases[0].y);assert.equal(b.hero.x,b.bases[0].x-6);
+  assert.deepEqual(b.tanks.map(t=>t.hp),[6,3,3,3,3,3]);
+  assert.ok(b.tanks.every(t=>t.ammo===4&&t.gun===''&&t.reserve===0));
+  b.tanks=[b.hero];b.collect(b.hero,{type:'ap'});b.hurt(b.hero,9,null);wait(b,300);
+  assert.equal(b.hero.hp,6);assert.equal(b.hero.gun,'');assert.equal(b.hero.ammo,4);
+ }
+});
+test('older saves retain records and XP, the modes save progress separately',()=>{
+ const old={vehicle:3,xp:[0,1,6,1,5],timed:true,level:3,games:11,wins:7,best:5,total:62,record:[{kills:7,stars:[true,false,true]}],sound:false};
+ const cfg=profile(old);
+ assert.equal(cfg.legacy.games,11);assert.deepEqual(cfg.legacy.record[0],old.record[0]);assert.equal(cfg.sound,false);
+ assert.equal(cfg.vehicle,3);assert.equal(cfg.timed,undefined);assert.equal(cfg.classic.level,3);
+ cfg.classic.level=1;assert.equal(cfg.extended.level,3);
+ const match=mode=>new Battle(cfg[mode].level,634,()=>{},{mode,vehicle:cfg.vehicle,xp:cfg.xp[cfg.vehicle]});
+ const a=match('classic');a.hero.kills=6;a.finish(0,'win');recordResult(cfg,a);
+ assert.equal(cfg.extended.games,0);assert.deepEqual(cfg.xp,old.xp);assert.equal(cfg.classic.record[1].kills,6);
+ const e=match('extended');e.finish(1,'loss');recordResult(cfg,e);
+ assert.equal(cfg.classic.games,1);assert.equal(cfg.classic.wins,1);assert.equal(cfg.extended.wins,0);assert.equal(cfg.extended.games,1);
+ assert.equal(cfg.xp[3],2);assert.equal(match('extended').hero.reserve,6);
+ assert.equal(match('classic').hero.reserve,0);assert.equal(cfg.legacy.games,11);
+ assert.deepEqual(profile(JSON.parse(JSON.stringify(cfg))),cfg);
+});
+test('no automatic gate, ammo expansion or reload acceleration, including old saves',()=>{
+ for(const mode of ['classic','extended'])for(const timed of [true,false]){
+  const b=new Battle(0,988,()=>{},{mode,timed,vehicle:1,xp:6});
+  b.tanks=[b.hero];const initial=b.map.slice();b.elapsed=5340;b.left=31;
+  assert.equal(b.hero.max,mode==='extended'?10:6);
+  b.step({shoot:true});wait(b,53);assert.equal(b.hero.ammo,3);b.step();assert.equal(b.hero.ammo,4);
+  for(const left of [30,29,26,20,10,1,0]){
+   wait(b,(120-left)*60-b.elapsed);assert.equal(b.left,left);
+   assert.equal(b.open,false);assert.equal(b.hero.ammo,4);assert.deepEqual(b.map,initial);
+   if(left>0){b.step({shoot:true});wait(b,53);assert.equal(b.hero.ammo,3);b.step();assert.equal(b.hero.ammo,4)}
+  }
+ }
+});
+test('every island has two mirrored yellow flanks, normal shots can attack early',()=>{
+ for(let stage=0;stage<6;stage++)for(const team of [0,1]){
+  const b=new Battle(stage,99),p=b.tanks[team?3:0],base=b.bases[1-team];
+  p.player=true;b.tanks=[p];p.x=team?20.5:8.5;p.y=base.y;p.angle=team?Math.PI:0;
+  assert.equal(b.map.filter(c=>c==='f').length,8);assert.equal(b.map.filter(c=>c==='h').length,30);
+  assert.ok(!b.line(p,base));assert.ok(b.line(p,base,false,true));
+  for(let i=0;i<2;i++){b.step({shoot:true});wait(b,19)}
+  assert.equal(base.hp,4);assert.ok(b.line(p,base));b.step({shoot:true});wait(b,30);
+  assert.equal(base.hp,3);assert.ok(b.left>118);assert.equal(b.open,false);
+  assert.equal(b.map.filter(c=>c==='h').length,30);
+ }
+});
+test('ordinary shots bounce, AP destroys just one steel plate before hitting the HQ',()=>{
+ const b=new Battle(0,99),p=b.hero;b.tanks=[p];p.x=14.5;p.y=8.5;
+ const gate=3*W+14;b.step({shoot:true});wait(b,33);
+ assert.equal(b.map[gate],'h');assert.equal(b.bases[1].hp,4);
+ b.collect(p,{type:'ap'});b.step({shoot:true});wait(b,22);
+ assert.equal(b.map[gate],'.');assert.equal(b.map[gate-1],'h');assert.equal(b.bases[1].hp,4);
+ b.step({shoot:true});wait(b,26);assert.equal(b.bases[1].hp,2);
+ b.step({shoot:true});wait(b,26);assert.ok(b.left>118);assert.equal(b.result.win,0);
+});
+test('only collecting the shovel clears both forts without touching regular terrain',()=>{
+ for(let i=0;i<6;i++){
+  const b=new Battle(i,167),p=b.tanks[i%2?0:4],before=b.map.slice();
+  b.loot.push({type:'breach',x:p.x,y:p.y,life:22});b.step();assert.equal(b.open,true);assert.deepEqual(b.demolition,{left:120,name:p.name,team:p.team});
+  assert.deepEqual(b.map,before.map(c=>c==='f'||c==='h'?'.':c));
+  assert.deepEqual(b.bases.map(base=>base.hp),[4,4]);assert.equal(b.loot.length,0);
+ }
+});
+test('damage and exact five second respawn',()=>{
+ const b=new Battle(0,9204),p=b.hero,t=b.tanks[5];b.hurt(p,6,t);b.tanks=[p];assert.equal(b.score[1],1);assert.equal(p.hp,0);wait(b,299);assert.equal(p.hp,0);b.step();assert.equal(p.hp,6);assert.ok(p.protect>0);b.hurt(p,6,t);assert.equal(p.hp,6)
+});
+test('all four warnings, crate impact, first-kill tiebreak and draw',()=>{
+ let events=[];const b=fixture();b.emit=(e)=>{if(e==='supply')events.push(b.left)};
+ wait(b,1200);const z=b.drops[0];assert.ok(z);Object.assign(b.hero,{x:z.x,y:z.y});wait(b,138);assert.equal(b.hero.hp,0);assert.equal(b.boxes[0].hp,4);wait(b,7200-1338);
+ assert.deepEqual(events,[100,70,40,20]);assert.equal(b.left,0);assert.equal(b.result.win,-1);assert.equal(b.open,false);
+ for(let k=0;k<=1;k++){const t=fixture();t.elapsed=7199;t.score=[3,3];t.first=k;t.step();assert.equal(t.result.win,k);const t2=fixture();t2.elapsed=7199;t2.score[k]=3;t2.step();assert.equal(t2.result.win,k)}
+});
+test('brick, steel, water and AP collision',()=>{
+ const b=fixture(),p=b.hero;
+ b.map[W*11+14]='b';b.step({shoot:true});wait(b,16);assert.equal(b.map[W*11+14],'.');
+ b.map[W*11+14]='s';b.step({shoot:true});wait(b,16);assert.equal(b.map[W*11+14],'s');
+ b.collect(p,{type:'ap'});b.step({shoot:true});wait(b,16);assert.equal(b.map[W*11+14],'.');
+ b.map[W*11+14]='~';b.map[W*9+14]='b';b.step({shoot:true});wait(b,22);assert.equal(b.map[W*9+14],'.');assert.equal(b.clear(14.5,11.5),false)
+});
+test('two close shots open a driveable route through stage 2 starting wall',()=>{
+ const b=new Battle(1,993),p=b.hero;b.tanks=[p];
+ for(let i=0;i<45;i++)b.step({x:0,y:-1});
+ assert.ok(p.y>=27);b.step({shoot:true});wait(b,12);b.step({shoot:true});wait(b,12);
+ for(let i=0;i<46;i++)b.step({x:0,y:-1});assert.ok(p.y<25,'stuck at '+p.y);
+});
+test('a point-blank shot widens a one-cell slit, a ranged shot leaves it intact',()=>{
+ for(const dir of [0,Math.PI/2,Math.PI,-Math.PI/2]){
+  const b=fixture(),p=b.hero;p.angle=dir;
+  const dx=Math.round(Math.cos(dir)),dy=Math.round(Math.sin(dir));
+  const offsets=[-1,1].map(off=>(14+4*dy+off*dx)*W+14+4*dx+off*dy);
+  for(const i of offsets)b.map[i]='b';
+  b.step({shoot:true});wait(b,42);assert.ok(offsets.every(i=>b.map[i]==='b'));
+  for(let n=0;n<57;n++)b.step({x:dx,y:dy});
+  assert.ok(p.walk<3.5);
+  b.step({shoot:true});assert.equal(offsets.filter(i=>b.map[i]==='b').length,1);
+  for(let n=0;n<56;n++)b.step({x:dx,y:dy});
+  assert.ok(p.walk>6);
+ }
+});
+test('the computer can fire at a yellow flank before a shovel drops',()=>{
+ const b=new Battle(1,1048),t=b.tanks[3],base=b.bases[0];b.tanks=[t];
+ Object.assign(t,{x:19.5,y:base.y});Object.assign(t.ai,{wait:0,depart:0,tick:0});
+ b.decide(t);assert.equal(t.ammo,3);assert.ok(Math.cos(t.angle)<-.99);wait(b,20);
+ assert.ok(b.map.filter(c=>c==='f').length<8);assert.equal(b.bases[1].hp,4);
+});
+test('base destruction immediately ends the round',()=>{
+ const b=new Battle(0,812),p=b.hero;b.tanks=[p];p.x=14.5;p.y=8.5;
+ b.collect(p,{type:'breach'});for(let i=0;i<4;i++){b.step({shoot:true});wait(b,8)}
+ wait(b,31);assert.equal(b.bases[1].hp,0);assert.deepEqual(b.result.stars,[true,true,false]);assert.equal(b.result.win,0);
+});
+test('jump is unavailable without a pickup and single-use after collecting it',()=>{
+ const b=fixture(),p=b.hero;b.step({leap:true});assert.equal(p.fly,null);assert.equal(p.jumps,0);
+ b.collect(p,{type:'jump'});assert.equal(p.jump,true);b.step({leap:true});assert.ok(p.fly);assert.equal(p.jump,false);
+ wait(b,23);b.step({leap:true});assert.equal(p.jumps,1);assert.equal(p.fly,null);
+});
+test('7 pickups, three-way healing fire, camouflage and water jump',()=>{
+ const b=fixture(),p=b.hero;b.collect(p,{type:'spread'});b.step({shoot:true});assert.equal(b.shots.length,3);wait(b,45);
+ p.hp=2;b.collect(p,{type:'heal'});assert.equal(p.hp,5);b.collect(p,{type:'ghost'});assert.ok(!b.visible(p,1));
+ b.collect(p,{type:'repair'});b.step({shoot:true});assert.ok(b.visible(p,1));assert.equal(b.shots.length,3);
+ let ally={...p,id:1,x:14.5,y:13.5,hp:1,max:3};b.tanks.push(ally);b.contact(b.shots[1]);assert.equal(ally.hp,2);b.tanks.pop();
+ wait(b,50);b.map[W*11+14]='~';b.collect(p,{type:'jump'});b.step({leap:true});wait(b,22);assert.ok(p.y<10);assert.equal(b.shots.length,18);
+ b.map[0]='f';b.map[1]='h';b.collect(p,{type:'breach'});assert.equal(b.map[0],'.');assert.equal(b.map[1],'.');
+ b.collect(p,{type:'ap'});assert.equal(p.items,7);
+});
+test('bots advance in lanes and first contact includes a reaction delay',()=>{
+ const b=new Battle(0,926);
+ for(let n=0;n<48;n++)b.step();
+ assert.ok(b.tanks.slice(1).every(t=>t.walk>2&&Math.abs(t.vx)<1e-4));
+ const t=b.tanks[3],p=b.hero;b.tanks=[p,t];b.map.fill('.');
+ Object.assign(p,{x:14.5,y:14.5});Object.assign(t,{x:14.5,y:10.5});
+ Object.assign(t.ai,{depart:0,tick:0,wait:0,hold:0,lock:-1});
+ b.step();assert.equal(t.ammo,4);assert.ok(t.ai.wait>=.3);assert.equal(t.ai.lock,p.id);
+ wait(b,14);assert.equal(t.ammo,4);
+});
+for(let i=0;i<6;i++)test('island '+(i+1)+' / start positions, fair rules, accessible and finite matches',()=>{
+ let wins=0,loss=0,firstEnd=120;
+ for(let n=0;n<12;n++){
+  const b=new Battle(i,444+107*n);assert.equal(b.tanks.length,6);
+  for(const t of b.tanks)assert.ok(b.clear(t.x,t.y));
+  let maxdist=0;
+  for(let k=0;k<=7200&&!b.result;k++){
+    b.step({bot:true});if(k%15===0)for(const t of b.tanks){
+      assert.ok(Number.isFinite(t.x+t.y)&&t.x>0&&t.x<W&&t.y>=0&&t.y<H);
+      assert.ok(t.ammo>=0&&t.ammo<=4&&t.hp>=0&&t.hp<=t.max);
+      if(t.team===0)maxdist=Math.max(maxdist,H-t.y)
+    }
+  }
+  assert.ok(maxdist>14);assert.ok(b.result);assert.equal(b.score[0],b.tanks.slice(0,3).reduce((a,x)=>a+x.kills,0));
+  if(b.result.win===0)wins++;else loss++;
+  firstEnd=Math.min(firstEnd,b.elapsed/60);
+ }
+ console.log('  automated blue win / other / shortest',wins,loss,firstEnd.toFixed(1));
+});
