@@ -60,7 +60,7 @@
 </section>
 <div id="overlay" hidden>
  <section id="panel" role="dialog" aria-modal="true" aria-labelledby="heading">
-  <header><h2 id="heading"></h2><button id="back" class="red icon" aria-label="关闭"><svg><use href="#close"/></svg></button></header>
+  <header><h2 id="heading"></h2><button id="back" type="button" class="red icon" aria-label="关闭"><svg aria-hidden="true"><use href="#close"/></svg></button></header>
   <div id="content"></div><footer id="actions"></footer>
  </section>
 </div>
