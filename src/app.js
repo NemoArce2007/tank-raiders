@@ -89,11 +89,11 @@ function reset(){
   $('knob').style.transform='';$('stick').removeAttribute('style');$('fire').classList.remove('pressed');
   Object.assign(input,{x:0,y:0,aim:null,shoot:false,leap:false});
 }
-function close(){
+function hideDialog(){
   scene='';show('overlay',false);$('arena').inert=false;$('lobby').inert=false;document.activeElement?.blur();
 }
 function home(){
-  reset();close();phase='home';match=null;field=null;loopStop();
+  reset();hideDialog();phase='home';match=null;field=null;loopStop();
   show('arena',false);show('lobby',true);setLevel();settingIcons();
 }
 function setLevel(){
@@ -103,7 +103,7 @@ function setLevel(){
   save()
 }
 function start(l=cfg.classic.level,mode='classic'){
-  reset();close();enableAudio();sound('start');
+  reset();hideDialog();enableAudio();sound('start');
   cfg[mode].level=stage=l;save();phase='game';count=3.35;bonus=0;setTouch(touch||innerHeight>innerWidth);
   show('arena',true);show('lobby',false);show('jump',false);show('toast',false);$('live').textContent='准备出击';
   match=new Battle(l,Date.now(),onEvent,{mode,vehicle:cfg.vehicle,xp:cfg.xp[cfg.vehicle]});size();initArt();acc=0;
@@ -115,17 +115,25 @@ function pause(){
 }
 function resume(){
   if(phase!=='pause')return;
-  close();phase='game';reset();lastFrame=performance.now();acc=0;enableAudio();
+  hideDialog();phase='game';reset();lastFrame=performance.now();acc=0;enableAudio();
   if(!requestId)requestId=requestAnimationFrame(frame)
 }
-function back(){
+// Closing a modal finishes the interaction. Only explicit return actions
+// and Escape step back to the parent menu.
+function dismissDialog(){
+  if(!scene)return;
+  if(phase==='pause')resume();
+  else if(phase==='end')home();
+  else hideDialog();
+}
+function previousDialog(){
   if(scene==='levels'&&$('levels').dataset.mode==='extended')garage();
   else if(scene==='help'&&phase==='pause')showPause();
-  else if(phase==='pause')resume();else if(phase==='end')home();else close()
+  else dismissDialog()
 }
-function dialog(s,title,html,options=[],canClose=true){
+function dialog(s,title,html,options=[]){
   scene=s;show('overlay',true);$('arena').inert=true;$('lobby').inert=true;
-  $('heading').textContent=title;show('back',canClose);
+  $('heading').textContent=title;
   $('content').innerHTML=html;$('content').scrollTop=0;
   $('actions').replaceChildren();
   for(const [txt,f,cls] of options){
@@ -169,7 +177,7 @@ function garage(){
 function levels(mode='classic'){
   const ext=mode==='extended',s=cfg[mode];
   dialog('levels',ext?'扩展玩法 · '+chosen().name:'人机训练 · 选关','<div id="levels"></div><div id="tip"></div>',
-    [[ext?'返回选车':'返回营地',back,'blue'],[ext?'扩展出击':'人机训练',()=>start(s.level,mode)]]);
+    [[ext?'返回选车':'返回营地',previousDialog,'blue'],[ext?'扩展出击':'人机训练',()=>start(s.level,mode)]]);
   $('levels').dataset.mode=mode;
   const tip=()=>{$('tip').innerHTML='<p class="c">'+STAGES[s.level][1]+'</p><p class="c sub">三星目标　获胜 · 摧毁敌方基地 · '+STAGES[s.level][2]+'</p>'};
   STAGES.forEach(([name],i)=>{
@@ -190,7 +198,7 @@ function record(mode='classic'){
     '<button data-page="'+id+'" class="'+(mode===id?'yellow':'blue')+'">'+label+'</button>').join('')+'</div></div>'+
     '<div class="total">'+total.map(([k,v])=>'<b><strong>'+v+'</strong>'+k+'</b>').join('')+'</div>'+
     STAGES.map(([name],i)=>'<div class="line"><b>'+pad(i+1)+'　'+name+'</b>'+grade(s.record[i]?.stars)+'<span>最佳击毁　'+(s.record[i]?.kills??'—')+'</span></div>').join('')+
-    '<p class="sub c">'+explanation+'</p>',[['返回营地',close]]);
+    '<p class="sub c">'+explanation+'</p>',[['返回营地',dismissDialog]]);
   for(const btn of all('[data-page]'))btn.onclick=()=>record(btn.dataset.page);
 }
 function help(tab=0){
@@ -210,7 +218,7 @@ function help(tab=0){
     rule('铲子','捡到绿色铲子会同时拆掉双方基地的护墙。倒计时不会拆墙，装填速度全程不变。')+
     rule('星级','获胜得一星。获胜时摧毁基地、完成本关挑战各加一星。重复挑战可以补星。');
   if(tab===2)desc=Object.entries(KIT).map(([k,[n,d]])=>'<div class="rule"><span id="badge'+k+'"></span><b>'+n+'</b><p>'+d+'</p></div>').join('')+'<p class="sub c">捡到的弹种持续到换弹种或阵亡。金箱内有雷霆突击。</p>';
-  dialog('help','作战手册','<div class="tabs">'+['操作','规则','道具'].map((s,i)=>'<button class="'+(i===tab?'yellow':'blue')+'">'+s+'</button>').join('')+'</div>'+desc,[['知道了',back]]);
+  dialog('help','作战手册','<div class="tabs">'+['操作','规则','道具'].map((s,i)=>'<button class="'+(i===tab?'yellow':'blue')+'">'+s+'</button>').join('')+'</div>'+desc,[[phase==='pause'?'返回暂停菜单':'知道了',previousDialog]]);
   all('.tabs button').forEach((b,i)=>b.onclick=()=>help(i));
   if(tab===2)for(const [k,v] of Object.entries(iconArt))$('badge'+k).append(v);
   bindOptions()
@@ -248,7 +256,7 @@ function end(){
   dialog('end',won?'战斗胜利':r.win<0?'平局':'战斗失利',
     '<p class="c" style="margin:0 0 1em">'+(match.extended?'扩展玩法':'人机训练')+'　·　'+(r.why==='基地被摧毁'?(won?'红方':'蓝方'):'')+r.why+'　·　用时 '+Math.ceil(match.elapsed/60)+' 秒</p>'+scores()+
     '<p class="c">个人最高连击 '+t.best+'　·　拾取道具 '+t.items+'　·　击碎墙体 '+t.bricks+'</p>'+reward+
-    '<div class="honor">'+[...GOALS,STAGES[stage][2]].map((s,i)=>'<span class="'+(r.stars[i]?'won':'')+'">'+s+'</span>').join('')+'</div>',buttons,false);
+    '<div class="honor">'+[...GOALS,STAGES[stage][2]].map((s,i)=>'<span class="'+(r.stars[i]?'won':'')+'">'+s+'</span>').join('')+'</div>',buttons);
 }
 function updateInput(){
   const vx=Number(held.has('KeyD')||held.has('ArrowRight'))-Number(held.has('KeyA')||held.has('ArrowLeft'));
@@ -352,7 +360,7 @@ window.addEventListener('keydown',e=>{
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Escape','Enter'].includes(k))e.preventDefault();
   if(e.repeat)return;
   if(k==='Escape'||k==='KeyP'){
-    if(scene)back();else if(phase==='game')pause();
+    if(scene)previousDialog();else if(phase==='game')pause();
     return;
   }
   if(k==='KeyM'){toggleAudio();const opt=document.querySelector('[data-setting=sound]');if(opt){opt.textContent='音效 '+(cfg.sound?'开':'关');opt.classList.toggle('on',cfg.sound);opt.setAttribute('aria-pressed',cfg.sound)}return}
@@ -377,8 +385,20 @@ window.addEventListener('resize',()=>{size();if(phase==='pause')drawField()});
 document.addEventListener('click',e=>{if(e.target.closest('button:not(.round):not(.audio)')){enableAudio();sound('click')}},true);
 for(const b of all('.audio'))b.onclick=toggleAudio;
 for(const b of all('.full'))b.onclick=toggleFull;
-bind('guide',()=>help());bind('choose',()=>levels());bind('start',()=>start());bind('pause',pause);bind('back',back);bind('record',()=>record());bind('garage',garage);
-bind('overlay',e=>{if(e.target===$('overlay')&&phase!=='end')back()});
+bind('guide',()=>help());bind('choose',()=>levels());bind('start',()=>start());bind('pause',pause);bind('back',dismissDialog);bind('record',()=>record());bind('garage',garage);
+const overlay=$('overlay'),dismissButton=$('back');
+bind('overlay',e=>{if(e.target===overlay)dismissDialog()});
+// Some touch browsers omit click after a small finger movement. Complete
+// the tap on release only when it ends on the original dismiss control.
+overlay.addEventListener('touchend',e=>{
+  if(!scene||!e.cancelable||e.touches.length||e.changedTouches.length!==1)return;
+  if(!dismissButton.contains(e.target)&&e.target!==overlay)return;
+  const {clientX,clientY}=e.changedTouches[0];
+  const end=document.elementFromPoint(clientX,clientY);
+  if(e.target===overlay?end!==overlay:!dismissButton.contains(end))return;
+  e.preventDefault(); // suppress the compatibility click on the reopened game
+  dismissDialog();
+},{passive:false});
 for(let i=0;i<12;i++){
   const leaf=document.createElement('i');leaf.style.top=(28+Math.random()*69)+'%';
   leaf.style.animationDuration=(8+Math.random()*14)+'s';leaf.style.animationDelay=(-i*2.71)+'s';$('leaves').appendChild(leaf)
