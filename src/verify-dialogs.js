@@ -12,7 +12,8 @@ function menu() {
   const elements = new Map();
   function element() {
     return {
-      style: {}, dataset: {}, children: [], classList: { toggle: noop, remove: noop },
+      style: {}, dataset: {}, children: [], classList: { toggle: noop, remove: noop, add: noop },
+      setAttribute(k, v) { this[k] = String(v) },
       appendChild(child) { this.children.push(child) },
       replaceChildren(...children) { this.children = children },
       listeners: {}, addEventListener(name, fn) { this.listeners[name] = fn },
@@ -24,10 +25,11 @@ function menu() {
     return elements.get(id);
   }
   const context = {
-    innerWidth: 667, innerHeight: 320,
+    innerWidth: 667, innerHeight: 320, vw: 667, vh: 320, events: {},
     document: { body: element(), createElement: element, getElementById: get,
       querySelectorAll: () => [], addEventListener: noop },
-    view: element(), field: null, matchMedia: () => ({ matches: true }), addEventListener: noop,
+    view: element(), field: null, matchMedia: () => ({ matches: true }),
+    addEventListener: (name, fn) => { context.events[name] = fn },
     requestAnimationFrame: () => 1, cancelAnimationFrame: noop, performance,
     initArt: noop, size: noop, tankSprite: noop, mapArt: noop, onEvent: noop
   };
@@ -42,6 +44,62 @@ function menu() {
   }
   return { get, click, action, closed, context };
 }
+
+test('difficulty follows each mode through selections and rematches', () => {
+  const { click, get, action, context } = menu();
+  const current = () => runInNewContext('match.difficulty', context);
+  const bar = id => get(id).children;
+  assert.equal(bar('trainingDifficulty')[1]['aria-pressed'], 'true');
+  bar('trainingDifficulty')[2].onclick();
+  click('choose');
+  assert.equal(bar('matchDifficulty')[2]['aria-pressed'], 'true');
+  bar('matchDifficulty')[0].onclick();
+  click('back');
+  assert.equal(bar('trainingDifficulty')[0]['aria-pressed'], 'true');
+  click('garage');
+  assert.equal(bar('matchDifficulty')[1]['aria-pressed'], 'true');
+  bar('matchDifficulty')[2].onclick();
+  action('扩展出击'); assert.equal(current(), 'hard');
+  click('pause'); action('返回营地'); click('start');
+  assert.equal(current(), 'easy');
+  runInNewContext('match.finish(1,"test"); end()', context);
+  action('再来'); assert.equal(current(), 'easy');
+});
+
+test('mobile steering responds early, reverses after a long swipe and releases independently of fire', () => {
+  const { click, get, context } = menu();
+  const read = expr => runInNewContext(expr, context);
+  let measures = 0;
+  get('stick').getBoundingClientRect = () => {
+    measures++;
+    return { left: 10, top: 170, width: 120, height: 120 };
+  };
+  const touch = (id,x,y=230) => ({
+    pointerId:id, pointerType:'touch', clientX:x, clientY:y, currentTarget:context.view, preventDefault() {}
+  });
+  click('start'); read('count=0');
+  const down = context.view.listeners.pointerdown;
+  const move = x => context.events.pointermove(touch(1,x));
+  down(touch(1,70)); move(71);
+  assert.equal(read('joy.dx'), 0);
+  move(82); const standard = read('joy.dx');
+  assert.ok(standard > .6 && standard < 1);
+  move(220); assert.equal(read('joy.dx'), 1);
+  move(181); assert.ok(read('joy.dx') < -.65);
+  assert.equal(measures, 1, 'no repeated layout reads during a drag');
+  down(touch(2,560));
+  read('updateInput()');
+  assert.ok(read('input.x < 0 && input.shoot'));
+  context.events.pointerup(touch(2,560));
+  assert.ok(read('joy.dx < 0'));
+  context.events.lostpointercapture(touch(1,181));
+  assert.equal(read('joy.dx'), 0);
+  click('pause'); get('sensitivity').children[2].onclick();
+  click('back'); down(touch(1,70)); move(82);
+  assert.ok(read('joy.dx')>standard);
+  context.events.pointercancel(touch(1,82));
+  assert.equal(read('joy.id'), null);
+});
 
 for (const target of ['back', 'overlay']) {
   test(target + ' fully dismisses extended level selection', () => {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "node --test src/verify-dialogs.js && node src/verify.js && python3 src/build.py --web",
+  "buildCommand": "node --test src/verify-dialogs.js src/verify-defense.js && node src/verify.js && python3 src/build.py --web",
   "outputDirectory": "dist",
   "headers": [
     {

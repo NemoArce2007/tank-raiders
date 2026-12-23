@@ -26,7 +26,13 @@ const STAGES=[
 ];
 const GOALS=['赢得战斗','摧毁敌方基地'];
 const DROPS=[100,70,40,20];
-const ENEMY_SKILL=[.07,.236,.402,.568,.679,.753];
+// Difficulty changes decisions, never armour, shell damage or player movement.
+const DIFFICULTIES={
+  easy:  {name:'简单',skill:.14,step:.042,think:.28,watch:10,backup:7},
+  normal:{name:'普通',skill:.4,step:.058,think:.18,watch:12,backup:10.7},
+  hard:  {name:'困难',skill:.72,step:.042,think:.12,watch:14,backup:12}
+};
+const difficultyOf=value=>typeof value==='string'&&Object.hasOwn(DIFFICULTIES,value)?value:'normal';
 // Time is in seconds and distances are measured in individual brick widths.
 const TUNE={drive:4.45,shell:12.35,ap:14,reach:8.15,tap:.13,repeat:.16,reload:.90};
 function cameraScale(w,h){
@@ -51,6 +57,7 @@ function profile(data={}){
   const flag=(k,def)=>typeof data[k]==='boolean'?data[k]:def;
   const num=n=>Number.isSafeInteger(n)&&n>=0?n:0;
   const stats=(s={})=>({
+    difficulty:difficultyOf(s.difficulty),
     level:Math.min(STAGES.length-1,num(s.level??data.level)),
     games:num(s.games),wins:num(s.wins),total:num(s.total),best:num(s.best),
     record:STAGES.map((_,i)=>{
@@ -61,6 +68,7 @@ function profile(data={}){
   const legacy=data.legacy||(data.games||(Array.isArray(data.record)&&data.record.some(Boolean))?data:null);
   return {
     sound:flag('sound',true),auto:flag('auto',false),assist:flag('assist',true),radar:flag('radar',false),
+    sensitivity:[0,1,2].includes(data.sensitivity)?data.sensitivity:1,
     vehicle:loadout(data.vehicle).id||1,xp:GARAGE.map((_,i)=>Math.min(6,num(data.xp?.[i]))),
     classic:stats(data.classic||{}),extended:stats(data.extended||{}),legacy:legacy?stats(legacy):null
   };
@@ -128,11 +136,13 @@ class Battle{
   constructor(level=0,seed=Date.now(),emit=()=>{},options={}){
     this.extended=options.mode==='extended';
     this.mode=this.extended?'extended':'classic';
+    this.difficulty=difficultyOf(options.difficulty);
+    this.enemy=DIFFICULTIES[this.difficulty];
     this.kit=this.extended?loadout(options.vehicle,options.xp):loadout(0);
     this.l=level; this.rand=randomStream(seed);this.emit=emit;
     this.map=makeMap(level);this.change=0; this.time=120;this.elapsed=0;
     this.left=120;this.first=-1;this.score=[0,0];this.result=null;
-    this.bases=[0,1].map(team=>({x:CX,y:team?1.5:H-1.5,hp:4,team,hit:0,base:true}));
+    this.bases=[0,1].map(team=>({x:CX,y:team?1.5:H-1.5,hp:4,team,hit:0,base:true,alarm:null}));
     this.shots=[];this.loot=[];this.boxes=[];this.drops=[];this.tanks=[];this.open=false;this.demolition=null;
     this.terrainCosts=new Uint8Array(W*H);this.rev=-1;this.stamps=new Int32Array(W*H);
     this.trace=new Int32Array(W*H);this.cost=new Float32Array(W*H);this.stamp=0;
@@ -157,9 +167,32 @@ class Battle{
     if(this.bases.some(b=>dist({x,y},b)<1.77))return false;
     return skipBoxes||!this.boxes.some(b=>dist({x,y},b)<1.35);
   }
-  move(t,dx,dy){
+  move(t,dx,dy,steering=false){
     const x=t.x+dx,y=t.y+dy;
     if(this.clear(x,y)){t.x=x;t.y=y;return}
+    if(steering){
+      // Keep the motion along a wall responsive. Never exceed this step's
+      // travel budget, including when aligning the tracks with a narrow turn.
+      const step=len(dx,dy),vertical=Math.abs(dy)>Math.abs(dx);
+      const forward=vertical?dy:dx,side=vertical?dx:dy;
+      const free=(f,s)=>this.clear(t.x+(vertical?s:f),t.y+(vertical?f:s));
+      const slide=s=>{if(vertical)t.x+=s;else t.y+=s};
+      if(free(forward,0)){if(vertical)t.y+=forward;else t.x+=forward;return}
+      if(Math.abs(side)<step*.12){
+        // A near-straight input just grazing a corner can find a real
+        // opening, but a solid wall or a one-brick slit cannot pull us aside.
+        for(const sign of [-1,1]){
+          if(free(Math.sign(forward)*.58,sign*.52)&&free(0,step*sign)){
+            slide(step*sign);return;
+          }
+        }
+      }else{
+        const along=Math.sign(side)*Math.min(step,Math.abs(side)*1.75);
+        if(free(0,along)){slide(along);return}
+      }
+      if(free(0,side))slide(side);
+      return;
+    }
     if(dx&&this.clear(x,t.y))t.x=x;
     if(dy&&this.clear(t.x,y))t.y=y;
     // Slide around corners of single blocks when steering close to an edge.
@@ -261,23 +294,85 @@ class Battle{
     }
     return nodes[nodes.length-1];
   }
+  // Report the last observed firing position, never a live reference to a
+  // concealed tank. A guard can check a damaged wall without seeing through it.
+  alarm(home,attacker,impact){
+    if(attacker.team===home.team)return;
+    const p=this.visible(attacker,home.team)?attacker:impact;
+    home.alarm={x:p.x,y:p.y,until:this.elapsed+180};
+  }
+  defense(t,visible,policy){
+    const home=this.bases[t.team],k=t.team?1:-1,a=t.ai;
+    const watch=policy.watch+(this.open?1.5:0);
+    let intruder=null,range=watch,count=0;
+    for(const o of visible){
+      if(o.protect>.15)continue;
+      const d=dist(home,o);
+      if(d>watch)continue;
+      count++;
+      if(d<=range){intruder=o;range=d}
+    }
+    if(intruder)home.lastSeen={x:intruder.x,y:intruder.y,until:this.elapsed+72};
+    const alarm=home.alarm?.until>this.elapsed?home.alarm:null;
+    const threat=intruder||alarm||(home.lastSeen?.until>this.elapsed?home.lastSeen:null);
+    const guard=this.tanks.find(o=>o.team===t.team&&o.slot===2&&o.hp&&!o.fly);
+    const primary=t===guard;
+    if(!primary){
+      // One living teammate relieves a fallen guard or reinforces a siege.
+      // The other attacker stays in the field, even on hard.
+      if(!threat)return null;
+      const needsHelp=!guard||dist(guard,home)>watch||alarm||count>1||dist(threat,home)<=policy.backup;
+      if(!needsHelp)return null;
+      const backup=this.tanks.filter(o=>o.team===t.team&&o!==guard&&!o.player&&o.hp&&!o.fly)
+        .sort((l,r)=>dist(l,threat)-dist(r,threat)||l.id-r.id)[0];
+      if(t!==backup)return null;
+    }
+    if(!threat){
+      // Patrol the vulnerable yellow flank. After a shovel, cover the centre.
+      const offset=this.open?(a.outside?2:-2):-k*(a.outside?5.9:4.9);
+      const patrol={x:CX+offset,y:home.y+k*(a.outside?2.8:1.1)};
+      if(dist(t,patrol)<.6)a.outside=!a.outside;
+      return {goal:patrol};
+    }
+    const dx=threat.x-CX,dy=k*(threat.y-home.y),wing=dx<0?-1:1;
+    // Put the hull between the intruder and the exposed side. A second
+    // defender cuts in from the front instead of queueing behind the first.
+    let goal;
+    if(!primary&&guard){
+      goal={x:clip(threat.x+wing*1.3,CX-8,CX+8),y:home.y+k*4.25};
+    }else if(this.open){
+      const d=Math.max(1,dist(threat,home));
+      goal={x:CX+dx*3/d,y:clip(home.y+k*dy*3/d,1,H-1)};
+    }else if(Math.abs(dx)>3.2||dy<3){
+      goal={x:CX+wing*4.9,y:home.y+k*clip(dy*.65,-.45,3.45)};
+    }else{
+      goal={x:CX+clip(dx,-3,3),y:home.y+k*3.5};
+    }
+    return {goal,intruder,urgent:true};
+  }
   decide(t){
     const a=t.ai,r=this.rand,home=this.bases[t.team],base=this.bases[1-t.team],k=t.team?1:-1;
-    const q=t.player ? .59 : t.team ? ENEMY_SKILL[this.l] : .18+this.l*.055;
+    const policy=t.team?this.enemy:DIFFICULTIES.normal;
+    const q=t.player ? .59 : t.team ? policy.skill+this.l*policy.step : .3+this.l*.04;
     const nearest=(arr,from=t)=>arr.reduce((b,c)=>!b||dist(c,from)<dist(b,from)?c:b,null);
     const visible=this.tanks.filter(o=>o.hp&&o.team!==t.team&&!o.fly&&this.visible(o,t.team));
+    const order=this.defense(t,visible,policy);
+    const intercept=!!order?.urgent;
+    if(intercept!==a.defending){
+      a.defending=intercept;a.hold=0;a.roam=0;
+    }
+    a.role=order?(order.urgent?'intercept':'patrol'):'attack';
     const foe=nearest(visible),d=foe?dist(t,foe):Infinity,front=dist(t,base);
     const targets=visible.filter(o=>o.protect<.15&&dist(t,o)<7.6&&this.line(t,o));
-    const sight=targets.find(o=>o.id===a.lock)||nearest(targets);
+    const sight=targets.includes(order?.intruder)?order.intruder:targets.find(o=>o.id===a.lock)||nearest(targets);
     const ally=t.gun==='repair'?nearest(this.tanks.filter(o=>o.team===t.team&&o!==t&&o.hp&&o.hp<o.max&&dist(t,o)<6&&this.line(t,o))):null;
     const box=nearest(this.boxes),item=nearest(this.loot.filter(o=>o.type!=='heal'||t.hp<t.max));
     const inLane=front<7.6&&this.line(t,base,false,true);
-    const danger=nearest(visible,home),guard=t.slot===2&&danger&&dist(danger,home)<7.5;
     const canSiege=this.open||t.gun==='ap'||inLane;
     const canFlank=!canSiege&&t.slot!==2&&k*(t.x-CX)>2.5&&front<15;
     // Keep a destination for several seconds. Stay in the current lane until
     // cover breaks, an item becomes accessible, or the patrol reaches a turn.
-    if(a.roam<=0||!a.goal||dist(t,a.goal)<1.05||a.blocked>1.05){
+    if(!order&&(a.roam<=0||!a.goal||dist(t,a.goal)<1.05||a.blocked>1.05)){
       a.roam=2.2+r()*2.6;
       if(a.goal&&r()<.33)a.flank=clip(a.flank+(r()>.5?1:-1),-1,1);
       if(a.blocked>1.05){a.flank=r()>.5?-1:1;a.blocked=0}
@@ -286,18 +381,20 @@ class Battle{
       // A trailing team is more likely to take the exposed flank.
       const behind=this.score[t.team]<this.score[1-t.team];
       const urgency=this.open ? (behind ? .28 : .18) : canSiege ? .115 : behind ? .105 : .05;
-      a.rush=(canSiege||canFlank)&&r()<urgency*(t.slot===2?.08:.23+q*.52);
+      a.rush=(canSiege||canFlank)&&r()<urgency*(.23+q*.52);
       a.side=a.rush&&!canSiege;
       a.goal={x:clip(CX+lane,2,W-2),y:CY+k*(r()*8.2-(t.slot===2?6:2.2))};
       if(r()<.25){a.hold=.19+r()*.16;a.v=0}
     }
-    let goal=a.goal;
-    if(a.rush)goal=a.side?{x:CX+k*6,y:base.y}:{x:CX,y:base.y-k*4.5};
-    if(guard)goal=danger;
-    if(foe&&d<5.6&&q>.53&&a.hold<=0&&!sight&&!a.rush)goal=foe;
-    if(box&&dist(t,box)<5.2&&!t.gun&&d>4)goal=box;
-    if(item&&dist(t,item)<4.1&&d>2.9)goal=item;
-    if(a.depart>0&&!a.blocked&&this.clear(t.x,t.y+k*.24)){
+    let goal=order?order.goal:a.goal;
+    if(order)a.rush=false;
+    else{
+      if(a.rush)goal=a.side?{x:CX+k*6,y:base.y}:{x:CX,y:base.y-k*4.5};
+      if(foe&&d<5.6&&q>.53&&a.hold<=0&&!sight&&!a.rush)goal=foe;
+      if(box&&dist(t,box)<5.2&&!t.gun&&d>4)goal=box;
+      if(item&&dist(t,item)<4.1&&d>2.9)goal=item;
+    }
+    if(!intercept&&a.depart>0&&(!order||dist(t,home)<6.9)&&!a.blocked&&this.clear(t.x,t.y+k*.24)){
       a.v=1;a.yaw=Math.PI/2*k;return;
     }
     a.depart=0;
@@ -305,26 +402,31 @@ class Battle{
     if(z&&r()<.25+q*.7){a.yaw=aim(z,t);a.hold=.4;a.v=1;return}
     if(a.lock!==(sight?.id??-1)){
       a.lock=sight?.id??-1;a.burst=0;
-      if(sight)a.wait=Math.max(a.wait,(.4+r()*.48)*(1-.74*q));
+      if(sight&&!(a.recent===sight.id&&this.elapsed<a.rememberUntil)){
+        const reaction=(.4+r()*.48)*(1-.74*q);
+        a.wait=Math.max(a.wait,intercept?reaction*.78:reaction);
+      }
     }
-    const canAim=a.rush?front<7.7&&this.line(t,base,t.gun==='ap',true):(inLane&&front<5.65&&(!sight||d>5));
+    if(sight){a.recent=sight.id;a.rememberUntil=this.elapsed+72}
+    const canAim=!order&&(a.rush?front<7.7&&this.line(t,base,t.gun==='ap',true):(inLane&&front<5.65&&(!sight||d>5)));
     const target=canAim?base:sight||ally||(box&&goal===box&&this.line(t,box)?box:null);
-    if(t.jump&&(d<5.6||canAim)&&a.wait<=0){
+    if(!order&&t.jump&&(d<5.6||canAim)&&a.wait<=0){
       t.angle=aim(t,canAim?base:foe);this.leap(t);a.wait=.65;return;
     }
     if(target&&t.ammo&&a.wait<=0){
-      const lead=dist(t,target)/TUNE.shell*Math.max(0,q-.27);
-      const error=target.ai?.485-.38*q:target.base?.064:.048;
+      const lead=dist(t,target)/TUNE.shell*Math.max(0,q-(intercept ? .03 : .16));
+      const error=target.ai ? (.485-.38*q)*(intercept ? .72 : 1) : target.base ? .064 : .048;
       const angle=Math.atan2(target.y-t.y+(target.vy||0)*lead,target.x-t.x+(target.vx||0)*lead)+(r()*2-1)*error;
       a.yaw=angle;t.angle=angle;this.fire(t,angle);
       // A short stop or a rolling shot, followed by a stretch of driving.
-      a.v=target.ai&&d>2.25&&r()<.54?1:0;
+      a.v=!order&&target.ai&&d>2.25&&r()<.54?1:0;
       a.hold=a.v?.32:.18+r()*.16;
-      if(!a.burst&&t.ammo&&r()<(target.ai?.1+q*.41:.43)){
+      const burstChance=target.ai ? .1+q*.41+(intercept ? .26 : 0) : .43;
+      if(!a.burst&&t.ammo&&r()<burstChance){
         a.burst=1;a.wait=.19+r()*.12;
       }else{
         a.burst=0;
-        a.wait=target.ai?(1.20+r()*.78)*(1-.69*q):(target.base?1.04-q*.55:.67);
+        a.wait=target.ai?(1.20+r()*.78)*(1-.69*q)*(intercept ? .68 : 1):(target.base?1.04-q*.55:.67);
       }
       return;
     }
@@ -335,15 +437,17 @@ class Battle{
       if(missile){a.yaw=missile.dir+(r()<.5?-1:1)*Math.PI/2;a.v=1;a.hold=.38;return}
     }
     a.v=1;
-    if(d<2.1&&foe&&!a.rush){
+    if(d<2.1&&foe&&!a.rush&&!order){
       // Pass to the side of the opponent instead of pursuing the hull centre.
       a.yaw=aim(t,foe)+(a.flank||k)*(1.15+r()*.9);a.hold=.44+r()*.36;
     }else{
-      const next=this.waypoint(t,goal),bearing=aim(t,next);
+      const onPatrol=order&&!intercept&&dist(t,goal)<4&&this.line(t,goal);
+      const next=onPatrol?goal:this.waypoint(t,goal),bearing=aim(t,next);
       const axis=Math.round(bearing/(Math.PI/2))*Math.PI/2;
-      a.yaw=Math.abs(delta(axis,bearing))<.36&&!a.blocked?axis:bearing;
-      a.hold=.31+r()*.36;
-      if(dist(t,goal)<.8)a.v=0;
+      a.yaw=!onPatrol&&Math.abs(delta(axis,bearing))<.36&&!a.blocked?axis:bearing;
+      a.hold=order ? .13 : .31+r()*.36;
+      if(dist(t,goal)<(order ? .55 : .8))a.v=0;
+      if(onPatrol)return; // Don't blast bricks from a clear sentry route.
     }
     if(t.ammo&&a.wait<=0){
       for(let r=.5;r<2.8;r+=.22){
@@ -413,6 +517,7 @@ class Battle{
     if(killer)killer.damage+=n;
     this.emit('hit',{o,killer,n});
     if(o.base){
+      this.alarm(o,killer,o);
       killer.baseHits+=n;
       if(!o.hp){this.emit('boom',o);this.finish(1-o.team,'基地被摧毁')}
     }else if(!o.hp){
@@ -441,6 +546,7 @@ class Battle{
       }
     }
     if(brick(c)||hard(c)){
+      if(c==='f'||c==='h')this.alarm(this.bases[b.y<CY?1:0],t,b);
       if(brick(c)||b.ap){
         this.map[i]='.';this.change++;t.bricks++;
         this.emit('debris',{...mid(i),brick:brick(c),gold:c==='f'});
@@ -559,7 +665,7 @@ class Battle{
         const a=t.ai;
         a.tick-=dt;a.wait-=dt;a.roam-=dt;a.hold-=dt;a.depart-=dt;
         if(a.tick<=0){
-          a.tick=.24+this.rand()*.085-this.l*.024;
+          a.tick=t.team?this.enemy.think+this.rand()*.063-this.l*.007:.215+this.rand()*.065-this.l*.008;
           this.decide(t);
         }
         t.angle=dir=a.yaw;
@@ -569,7 +675,7 @@ class Battle{
       if(t.fly)continue;
       speed*=t.boost>0?1.48:1;
       const x=t.x,y=t.y;
-      if(speed)this.move(t,Math.cos(dir)*speed*dt,Math.sin(dir)*speed*dt);
+      if(speed)this.move(t,Math.cos(dir)*speed*dt,Math.sin(dir)*speed*dt,t.player&&!keys.bot);
       t.vx=(t.x-x)/dt;t.vy=(t.y-y)/dt;
       const travel=len(t.x-x,t.y-y);
       t.walk+=travel;t.moving=travel>.002;
@@ -597,4 +703,4 @@ class Battle{
     }
   }
 }
-if(typeof module!=='undefined')module.exports={Battle,STAGES,makeMap,W,H,DT,R,KIT,TUNE,GARAGE,loadout,experience,cameraScale,profile,recordResult};
+if(typeof module!=='undefined')module.exports={Battle,STAGES,makeMap,W,H,DT,R,KIT,TUNE,DIFFICULTIES,GARAGE,loadout,experience,cameraScale,profile,recordResult};

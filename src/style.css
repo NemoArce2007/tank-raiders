@@ -37,6 +37,14 @@ h1 svg{width:100%;height:auto;overflow:visible}
 #choose svg:first-child{width:1.4em;height:1.4em}
 #choose svg:last-child{width:.91em;height:.91em}
 #choose b{color:#ffdc50;margin-right:.58em;font:1000 1.04em "Noto Sans SC","Microsoft YaHei",sans-serif}
+.switcher{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;gap:3px;border:2px solid var(--navy);border-radius:.85em;background:#0a336e;box-shadow:inset 0 .16em .2em #071c42aa,0 .14em 0 #b7e9ff80}
+.switcher button{font-size:1em;min-height:clamp(34px,2.15em,52px);padding:.2em .15em .25em;border-radius:.56em;background:transparent;color:#e0f5ff;letter-spacing:.055em;touch-action:pan-y}
+.switcher button[aria-pressed="true"]{color:#542604;background:linear-gradient(#ffe973,#ffb11f);box-shadow:inset 0 2px #fff59c,inset 0 -3px #e8860b,0 1px 2px #031537}
+.switcher button:focus-visible{outline-offset:-2px}
+#trainingDifficulty{font-size:max(13px,1.39em);width:min(24vw,43vh);box-shadow:0 .2em 0 #081d44, inset 0 .16em .2em #071c42aa}
+.preference{display:flex;align-items:center;gap:.8em;justify-content:center;margin:.68em 0;font-size:.98em}
+.preference:first-child{margin:0 0 1em}
+.preference .switcher{flex:1;max-width:18.5em;font-size:.95em}
 #leaves{pointer-events:none}
 #leaves i{position:absolute;left:0;top:0;background:#b7ef27;box-shadow:2px -2px #caee43,4px -4px #eeff83,-3px 1px #779d15;width:7px;height:4px;animation:drift linear infinite;opacity:0}
 @keyframes drift{0%{opacity:0;transform:translate(105vw,0) rotate(10deg)}15%,80%{opacity:1}45%{transform:translate(64vw,-18vh) rotate(265deg)}100%{opacity:0;transform:translate(-10vw,-3vh) rotate(615deg)}}
@@ -48,6 +56,7 @@ h1 svg{width:100%;height:auto;overflow:visible}
 #stick{width:calc(var(--btn)*1.45);height:calc(var(--btn)*1.45);left:max(4vw,env(safe-area-inset-left));border:4px solid #fffb;box-shadow:inset 0 2px 0 4px #12275550,0 2px 0 2px #1227557f;background:#11306136;pointer-events:none;display:grid;place-items:center}
 #knob,.round{width:var(--btn);height:var(--btn);border:3px solid #0c2851;box-shadow:0 3px 0 #0a1538,0 5px 0 2px #23264866,inset 0 .08em 0 #fff6a4,inset 0 -.16em 0 #dc6816;background:linear-gradient(#ffe557,#ffab00 65%);color:#fff}
 #knob{width:65%;height:65%;border-radius:50%;font-size:8vh;position:relative}
+#stick,#knob{will-change:transform}
 #knob:after{content:"";position:absolute;inset:20%;box-shadow:inset 0 0 0 3px #fff9baa6;background:#f69812;border-radius:50%}
 .round{right:max(5vw,env(safe-area-inset-right));bottom:7vh;font-size:calc(var(--btn)*.43);padding:0;opacity:.91}
 #jump{right:max(17vw,calc(6vw + var(--btn)));bottom:calc(7vh + var(--btn)*.8);width:calc(var(--btn)*.72);height:calc(var(--btn)*.72);background:linear-gradient(#48fbff,#1977ed 70%);box-shadow:inset 0 .07em #fff,inset 0 -.12em #104ec4,0 3px #031839}
@@ -126,7 +135,7 @@ p{font-weight:700;line-height:1.7;margin:.4em 0;font-size:.95em}
 @media(max-aspect-ratio:6/5){
  #scenery{background-size:auto 100%;background-position:63% 50%}
  .hero{left:29vw;width:52vw;font-size:1.27vw;transform:translate(-50%,-66%)}
- #start,#choose{width:32vw}
+ #start,#choose,#trainingDifficulty{width:32vw}
  #panel{font-size:clamp(13px,2.6vw,19px)}
  #content{padding:1em}.score{gap:.6em}
 }
@@ -135,7 +144,8 @@ p{font-weight:700;line-height:1.7;margin:.4em 0;font-size:.95em}
  #scenery:before{content:'';position:absolute;inset:0 0 46%;background:linear-gradient(#0761ed,#0077ff 50%,#016bfa 69%,transparent 96%)}
  .hero{top:11%;left:50%;width:min(90vw,56vh);transform:translateX(-50%);font-size:min(2.4vw,1.46vh);gap:.8em}
  .topline{left:5%;right:5%}
- #start,#choose{width:min(61vw,38vh)}
+ #start,#choose,#trainingDifficulty{width:min(61vw,38vh)}
+ #trainingDifficulty{font-size:max(14px,1.53em)}
  #choose{padding-left:.66em;padding-right:.66em;gap:.3em}
  #choose b{margin-right:.32em;letter-spacing:0}
  #start{font-size:2.8em}#choose{font-size:1.72em}.cta{gap:1.36em}
@@ -207,4 +217,25 @@ p{font-weight:700;line-height:1.7;margin:.4em 0;font-size:.95em}
 @media(max-width:350px){
  .topline .full{display:none}
  #vehicles .car{font-size:.85em}
+ .preference{gap:.46em}
+}
+@media(orientation:landscape) and (max-height:520px){
+ .hero{top:56%;gap:1.45em;width:min(43.3vw,68vh)}
+ #start,#choose,#trainingDifficulty{width:max(172px,min(29vw,49vh))}
+ #choose{font-size:max(12px,1.66em)}
+ #start{font-size:max(17px,2.65em)}
+ .cta{gap:1.55em}
+ .preference{margin:.35em 0}
+}
+@media(orientation:landscape) and (max-height:520px) and (min-width:540px){
+ #content[data-scene="pause"]{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:.4em 1em}
+ #content[data-scene="pause"]>.score{grid-column:1;grid-row:1/5;gap:.38em}
+ #content[data-scene="pause"]>p{margin:0;font-size:.88em;line-height:1.42}
+ #content[data-scene="pause"]>.preference{margin:0;gap:.4em;font-size:.89em}
+ #content[data-scene="pause"]>.options{padding:0;display:grid;grid-template-columns:1fr 1fr}
+ #content[data-scene="pause"] .setting{padding:.48em .2em}
+}
+@media(max-width:486px){
+ .options{display:grid;grid-template-columns:1fr 1fr}
+ .options .setting{min-height:36px}
 }

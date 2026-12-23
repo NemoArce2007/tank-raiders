@@ -14,6 +14,21 @@ function initArt(){
   particles=[];tags=[];tracks=[];wrecks=[];pulse=0;shake=0;chat=[];alert=null;streak=null;enemyFlare=0;
   cam={x:CX,y:4};
 }
+// Keep the fixed 60 Hz battle clock. Draw between its two most recent poses
+// so high-refresh displays don't repeat whole tank and camera positions.
+function rememberPoses(){
+  for(const t of match.tanks){
+    t.prevX=t.hp?t.x:null;t.prevY=t.y;t.prevFace=t.face;
+  }
+}
+function interpolatePoses(tanks,alpha){
+  for(const t of tanks){
+    const f=t.prevX==null?1:alpha; // no interpolation across a respawn
+    t.drawX=f===1?t.x:t.prevX+(t.x-t.prevX)*f;
+    t.drawY=f===1?t.y:t.prevY+(t.y-t.prevY)*f;
+    t.drawFace=f===1?t.face:t.prevFace+(t.face-t.prevFace)*f;
+  }
+}
 function textAt(str,x,y,px,col='white',outlineW=3,align='center',family=font){
   g.font='1000 '+px+'px '+family;g.textAlign=align;g.textBaseline='middle';
   g.lineJoin='round';g.strokeStyle='#0e2141';g.lineWidth=outlineW;
@@ -100,20 +115,20 @@ function pip(x,y,w,h,hp,max,col){
   }
 }
 function cone(p){
-  const a=input.aim??p.angle,x=p.x*T,y=p.y*T,r=TUNE.reach*T;
+  const a=input.aim??p.angle,x=p.drawX*T,y=p.drawY*T,r=TUNE.reach*T;
   const gradient=g.createRadialGradient(x,y,0,x,y,r);gradient.addColorStop(0,'#fffbea22');gradient.addColorStop(1,'#ffed76a8');
   g.beginPath();g.moveTo(x,y);g.arc(x,y,r,a-.195,a+.195);g.closePath();g.fillStyle=gradient;g.fill();
   g.lineWidth=2;g.strokeStyle='#995e184a';g.stroke();g.strokeStyle='#fffbb0';g.lineWidth=1;g.stroke();
   for(let z=31;z<r;z+=11)circle(x+Math.cos(a)*z,y+Math.sin(a)*z,1.05,'#fffacf');
 }
 function drawTank(t){
-  const x=t.x*T,y=t.y*T,z=t.fly?Math.sin(t.fly.p*Math.PI):0,me=t.player;
+  const x=t.drawX*T,y=t.drawY*T,z=t.fly?Math.sin(t.fly.p*Math.PI):0,me=t.player;
   const faded=(match.map[index(t.x,t.y)]==='g'||t.ghost>0)&&!t.reveal&&!t.fly;
   g.save();g.translate(x,y);
-  g.scale(.9,.9);g.save();g.translate(1,5);g.rotate(t.face+Math.PI/2);
+  g.scale(.9,.9);g.save();g.translate(1,5);g.rotate(t.drawFace+Math.PI/2);
   if(!t.ghost||!t.team||t.reveal)bevel(-17,-16,35,36,4,'#4825315c');g.restore();
   if(me){circle(0,0,22,'#85551e77',2.7);circle(0,0,22,'#fff591',1.6)}
-  g.translate(0,-z*25-2);g.scale(1+z*.25,1+z*.25);g.rotate(t.face+Math.PI/2);
+  g.translate(0,-z*25-2);g.scale(1+z*.25,1+z*.25);g.rotate(t.drawFace+Math.PI/2);
   const spr=sprites['tank'+(me?match.kit.color:t.team?1:2)+t.gun+Math.floor(t.walk*5%3)+(t.fire>.05?1:0)];
   if(faded)g.globalAlpha=t.team&&!match.visible(t,0) ? .13 : .43;
   g.drawImage(spr,-24,-29);
@@ -123,7 +138,7 @@ function drawTank(t){
   if(t.protect>0){circle(x,y,23,'#bafdff33');circle(x,y,23+Math.sin(match.elapsed*.22)*2,'#ecffff',1.5)}
 }
 function nameplate(t){
-  const x=t.x*T,y=t.y*T-29-(t.fly?Math.sin(t.fly.p*Math.PI)*31:0),me=t.player;
+  const x=t.drawX*T,y=t.drawY*T-29-(t.fly?Math.sin(t.fly.p*Math.PI)*31:0),me=t.player;
   pip(x,y,me?44:31,4.1,t.hp,t.max,me?'#82f33c':t.team?'#ff5043':'#32d5ff');
   if(me){
     for(let i=0;i<4;i++){
@@ -138,7 +153,9 @@ function nameplate(t){
 }
 function drawField(){
   const m=match,p=m.hero,tm=m.elapsed/60,vx=vw/scale/2,vy=vh/scale/2;
-  let tx=p.x,ty=p.y;
+  const alpha=phase==='game'&&!m.result?clip(acc/DT,0,1):1;
+  interpolatePoses(m.tanks,alpha);
+  let tx=p.drawX,ty=p.drawY;
   if(count>0){
     const t=clip((3.25-count)/1.52,0,1),a=t*t*(3-2*t);
     tx=CX+(p.x-CX)*a;ty=1.5+a*(p.y-1.5);
@@ -146,8 +163,10 @@ function drawField(){
   if(phase!=='pause'){cam.x=tx;cam.y=ty}
   g.setTransform(dpr,0,0,dpr,0,0);g.imageSmoothingEnabled=false;
   const s=scale/T;
-  g.save();g.translate(Math.round(vw/2-cam.x*scale+(Math.random()-.5)*shake),Math.round(vh/2-cam.y*scale+(Math.random()-.5)*shake));g.scale(s,s);
+  const snap=n=>Math.round((n+(shake>.35?(Math.random()-.5)*shake:0))*dpr)/dpr;
+  g.save();g.translate(snap(vw/2-cam.x*scale),snap(vh/2-cam.y*scale));g.scale(s,s);
   const x0=Math.floor(cam.x-vx-2),x1=Math.ceil(cam.x+vx+2),y0=Math.floor(cam.y-vy-2),y1=Math.ceil(cam.y+vy+2);
+  const offscreen=t=>t.x<x0||t.x>x1||t.y<y0||t.y>y1;
   g.drawImage(field,-edge*T,-edge*T);
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
     if(inside(x,y)&&m.map[index(x,y)]!=='~')continue;
@@ -157,9 +176,11 @@ function drawField(){
     if(b>.8){rect(px+2,py-2,1,5,'#ffffffbf');rect(px+5,py+2,7,1,'#ffffff70')}
   }
   for(const t of tracks){
+    if(offscreen(t))continue;
     g.save();g.globalAlpha=t.life*.15;g.translate(t.x*T,t.y*T);g.rotate(t.a+Math.PI/2);rect(-14,-1,5,3,'#633629');rect(9,-1,5,3,'#633629');g.restore()
   }
   for(const t of wrecks){
+    if(offscreen(t))continue;
     g.save();g.translate(t.x*T,t.y*T);g.rotate(t.a);g.globalAlpha=.41;
     circle(0,0,11,'#6c4635');for(let i=0;i<8;i++){g.rotate(.785);rect(-2,9,4,5,'#6c4635')}circle(0,0,6,'#271a2e');
     rect(-15,-14,7,5,'#452630');rect(10,10,6,4,'#452630');g.restore()
@@ -207,21 +228,24 @@ function drawField(){
   }
   const tanks=m.tanks.filter(t=>t.hp&&m.visible(t,0)).sort((a,b)=>(a.fly?100:a.y)-(b.fly?100:b.y));
   // A cloaked opponent has a faint hull, without a name, radar dot or aim lock.
-  for(const t of m.tanks)if(t.hp&&t.team&&t.ghost>0&&!m.visible(t,0)&&m.map[index(t.x,t.y)]!=='g')drawTank(t);
-  for(const t of tanks)drawTank(t);
+  for(const t of m.tanks)if(t.hp&&t.team&&t.ghost>0&&!offscreen(t)&&!m.visible(t,0)&&m.map[index(t.x,t.y)]!=='g')drawTank(t);
+  for(const t of tanks)if(!offscreen(t))drawTank(t);
   for(const b of m.shots){
-    g.save();g.translate(b.x*T,b.y*T);g.rotate(b.dir);
+    if(offscreen(b))continue;
+    const back=(1-alpha)*DT;
+    g.save();g.translate((b.x-b.dx*back)*T,(b.y-b.dy*back)*T);g.rotate(b.dir);
     if(b.ap)g.scale(1.37,1.37);
     const col=b.ap?'#ffc126':b.kind==='repair'?'#00bb87':b.t.team?'#f5391d':'#ff991f';
     poly([-23,0,1,-5,1,5],col+'91');bevel(-9,-4,15,8,3,outline);bevel(-9,-3,13,6,2,col);bevel(-4,-2,7,4,1,'#fffad3');g.restore()
   }
   for(const o of particles){
+    if(!o.ring&&offscreen(o))continue;
     const t=o.life/o.max;g.globalAlpha=clip(t*2.6,0,1);
     if(o.ring){circle(o.x*T,o.y*T,o.w*(1-t)*T,o.col,Math.max(.3,t*4))}
     else{const w=Math.ceil(o.w*T*(t+.4));rect(o.x*T-w/2,o.y*T-w/2,w,w,o.col)}
   }
   g.globalAlpha=1;
-  for(const t of tanks)nameplate(t);
+  for(const t of tanks)if(!offscreen(t))nameplate(t);
   for(const o of tags){g.globalAlpha=clip(o.life*4,0,1);textAt(o.str,o.x*T,o.y*T,12,o.col,3)}
   g.restore();
   if(pulse>.015){

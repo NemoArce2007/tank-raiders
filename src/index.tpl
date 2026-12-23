@@ -43,6 +43,7 @@
     <div class="cta">
       <button id="start" class="yellow"><svg><use href="#go"/></svg><span>人机训练<small>2018　·　120 秒</small></span></button>
       <button id="choose" class="blue"><svg><use href="#map"/></svg><span id="current"></span><svg><use href="#next"/></svg></button>
+      <div class="switcher" id="trainingDifficulty" role="group" aria-label="人机难度"></div>
     </div>
   </section>
 </main>
