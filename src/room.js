@@ -75,7 +75,7 @@ class Room{
       if(Number.isSafeInteger(msg.seq)&&msg.seq>0)
         this.game.tanks[m.seat].ack=[msg.seq,this.game.elapsed];
       c.x=finite(msg.x);c.y=finite(msg.y);c.aim=msg.aim==null?null:finite(msg.aim,Math.PI);
-      c.assist=msg.assist!==false;c.hold=!!msg.repeat;
+      c.assist=msg.assist!==false;
       if(msg.cancel){c.taps=[];c.leap=false}
       else if(msg.fire){
         const dir=Number.isFinite(msg.shotAngle)?finite(msg.shotAngle,Math.PI):undefined;
@@ -154,8 +154,8 @@ class Room{
       for(const m of this.members)if(m.peer){
         if(now-m.lastInput>450)m.control={};
         const c=m.control;
-        c.shoot=!!c.taps?.length||c.hold;
-        c.repeat=!c.taps?.length&&c.hold;
+        // A held button cannot manufacture shots in a shared match.
+        c.shoot=!!c.taps?.length;
         this.controls[m.seat]=c;
       }
       g.step({controls:this.controls});

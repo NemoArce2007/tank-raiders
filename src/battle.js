@@ -2,7 +2,7 @@
    All positions use terrain cells. 60 Hz fixed-step rules are independent of the canvas. */
 'use strict';
 // Bump when terrain, controls or prediction become incompatible.
-const MAP_VERSION=4,W=26,CX=W/2,TAU=Math.PI*2,R=.635,DT=1/60;
+const MAP_VERSION=5,W=26,CX=W/2,TAU=Math.PI*2,R=.635,DT=1/60;
 const clip=(n,a,b)=>Math.max(a,Math.min(n,b)),sq=n=>n*n,len=Math.hypot,
       dist=(a,b)=>len(a.x-b.x,a.y-b.y),aim=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x),
       delta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a)),index=(x,y)=>Math.floor(y)*W+Math.floor(x),
@@ -36,7 +36,7 @@ const DIFFICULTIES={
 const difficultyOf=value=>typeof value==='string'&&Object.hasOwn(DIFFICULTIES,value)?value:'normal';
 // Time is in seconds and distances are measured in individual brick widths.
 const TUNE={drive:4.2,shell:12.35,ap:14,muzzle:.50,reach:8.1,apReach:9.2,halfCone:11*Math.PI/180,
-            tap:.13,repeat:.16,reload:.90};
+            tap:.13,repeat:.16,reload:.90,roomFinalReload:.50};
 function cameraScale(w,h){
   // Keep the same forward visibility on 16:9 and wide landscape phones.
   return Math.max(w/43,h/25,Math.min(w/29.2,h/19.05));
@@ -218,12 +218,15 @@ class Battle{
     }
     this.hero=this.tanks[0];
   }
+  // The room clock is authoritative, including when a client rejoins mid-round.
+  get roomFinal(){return this.online&&this.left<=30}
+  get capacity(){return this.roomFinal?6:4}
   spawn(t,initial){
     const k=t.team?-1:1,dir=t.team?Math.PI/2:-Math.PI/2;
     const home=this.bases[t.team].y;
     const spots=[[CX-6*k,home],[CX,home-4*k],[CX+6*k,home],[CX+9*k,home-2*k],[CX-9*k,home-2*k]];
     const [x,y]=[...spots.slice(t.slot),...spots.slice(0,t.slot)].find(([x,y])=>this.clear(x,y)&&!this.tanks.some(o=>o!==t&&o.hp>0&&dist(o,{x,y})<R*2))||spots[t.slot];
-    Object.assign(t,{x,y,angle:dir,face:dir,hp:t.max,ammo:4,reload:0,dead:0,cd:0,hit:0,gun:t.player?this.kit.gun:'',reserve:t.player?this.kit.rounds:0,jump:false,ghost:0,reveal:0,boost:0,protect:initial?0:1.85,fly:null,walk:0,moving:false,fire:0,ai:{tick:.05+.1*this.rand(),yaw:dir,v:0,wait:.36,flank:(t.slot-1)*k,roam:0,hold:0,lock:-1,burst:0,blocked:0,depart:1.4+this.rand()*.45},vx:0,vy:0});
+    Object.assign(t,{x,y,angle:dir,face:dir,hp:t.max,ammo:this.capacity,reload:0,dead:0,cd:0,hit:0,gun:t.player?this.kit.gun:'',reserve:t.player?this.kit.rounds:0,jump:false,ghost:0,reveal:0,boost:0,protect:initial?0:1.85,fly:null,walk:0,moving:false,fire:0,ai:{tick:.05+.1*this.rand(),yaw:dir,v:0,wait:.36,flank:(t.slot-1)*k,roam:0,hold:0,lock:-1,burst:0,blocked:0,depart:1.4+this.rand()*.45},vx:0,vy:0});
     if(!initial)this.emit('spawn',t);
   }
   clear(x,y,skipBoxes=false){
@@ -581,7 +584,7 @@ class Battle{
   }
   collect(t,o){
     t.items++;const type=o.type;
-    if(['spread','ap','repair'].includes(type)){t.gun=type;t.reserve=0;t.ammo=4;t.reload=0}
+    if(['spread','ap','repair'].includes(type)){t.gun=type;t.reserve=0;t.ammo=this.capacity;t.reload=0}
     if(type==='heal')t.hp=Math.min(t.hp+3,t.max);
     if(type==='ghost'){t.ghost=8;t.reveal=0}
     if(type==='jump')t.jump=true;
@@ -708,10 +711,14 @@ class Battle{
   }
   step(inputs={}){
     if(this.result)return;
-    const dt=DT;
+    const dt=DT,previousCapacity=this.capacity;
     this.elapsed++;this.time=Math.max(0,120-this.elapsed/60);
     const prev=this.left;this.left=Math.ceil(this.time);
     if(prev!==this.left){
+      // Fill only newly opened slots. Keep the existing reload fraction,
+      // shot cooldown and special ammunition intact. Respawns use the new cap.
+      const added=this.capacity-previousCapacity;
+      if(added>0)for(const t of this.tanks)if(t.hp)t.ammo+=added;
       if(DROPS.includes(this.left))this.drop(DROPS.indexOf(this.left));
       if(this.left<=10&&this.left>0)this.emit('tick',{});
     }
@@ -730,13 +737,14 @@ class Battle{
       if(t)this.collect(t,o);
       if(t||o.life<=0)this.loot.splice(i,1);
     }
+    const capacity=this.capacity,reload=this.roomFinal?TUNE.roomFinalReload:TUNE.reload;
     for(const t of this.tanks){
       t.fired=false;
       if(!t.hp){t.dead-=dt;if(t.dead<.00001)this.spawn(t,false);continue}
       for(const k of ['cd','hit','fire','boost','protect','ghost','reveal'])t[k]=Math.max(0,t[k]-dt);
-      if(t.ammo<4){
-        t.reload+=dt/(TUNE.reload*(t.player?1:1.28-.045*this.l));
-        if(t.reload>=1-1e-9){t.ammo++;t.reload=t.ammo===4?0:t.reload-1}
+      if(t.ammo<capacity){
+        t.reload+=dt/(reload*(t.player?1:1.28-.045*this.l));
+        if(t.reload>=1-1e-9){t.ammo++;t.reload=t.ammo===capacity?0:Math.max(0,t.reload-1)}
       }
       if(t.fly){
         const f=t.fly;f.p+=dt/.36;const k=Math.min(f.p,1);
@@ -761,7 +769,7 @@ class Battle{
         }
         if(keys.aim!=null)t.angle=keys.aim;
         if(keys.leap)this.leap(t);
-        if(keys.shoot&&!t.cd&&t.ammo&&!t.fly){
+        if(keys.shoot&&(!keys.repeat||this.extended)&&!t.cd&&t.ammo&&!t.fly){
           const press=keys.taps?.[0],dir=press?.dir??t.angle;
           const assist=press?.assist??(keys.assist!==false&&keys.aim==null);
           this.fire(t,assist?this.guided(t,dir):dir,keys.repeat);

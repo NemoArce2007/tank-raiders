@@ -97,6 +97,65 @@ test('room shots keep per-press heading and assist through batched turns, with i
   assert.deepEqual(frame(a).shots,frame(b).shots);
 });
 
+test('the room changes slots at exactly 30 seconds, preserving reload, cover and both teams',()=>{
+  const r=new Room(),a=player(r,'蓝'),b=player(r,'红');
+  r.start();r.started=Date.now();
+  const g=r.game,blue=g.tanks[0],red=g.tanks[3],terrain=g.map.slice();
+  for(const t of g.tanks)t.ai.tick=99;
+  g.elapsed=5372;g.left=31;
+  blue.ammo=1;blue.gun='ap';
+  // Keep all players under manual control and let the empty seats use their
+  // normal bot reload multipliers.
+  r.controls[0]={};r.controls[3]={};
+  const step=n=>{for(let i=0;i<n;i++)g.step({controls:r.controls})};
+  step(27);
+  assert.equal(g.elapsed,5399);assert.equal(g.left,31);assert.equal(g.capacity,4);
+  assert.ok(Math.abs(blue.reload-.5)<1e-8);
+  step(1);
+  assert.equal(g.left,30);assert.equal(g.capacity,6);
+  assert.equal(blue.ammo,3);assert.equal(blue.gun,'ap');assert.equal(red.ammo,6);
+  assert.ok(g.tanks.filter(t=>!t.player).every(t=>t.ammo===6));
+  assert.ok(Math.abs(blue.reload-.5-1/30)<1e-8);
+  red.ammo=4;
+  step(13);assert.equal(blue.ammo,3);
+  step(1);assert.equal(blue.ammo,4);
+  step(15);assert.equal(red.ammo,4);
+  step(1);assert.equal(red.ammo,5);
+  step(30);assert.equal(red.ammo,6);assert.equal(red.reload,0);
+  step(90);
+  assert.ok(g.tanks.every(t=>t.ammo===6&&t.reload===0));
+  assert.deepEqual(g.map,terrain);assert.equal(g.open,false);
+  for(const t of [blue,red,g.tanks[2]])for(const type of ['ap','spread','repair']){
+    t.ammo=0;t.reload=.4;g.collect(t,{type});
+    assert.equal(t.ammo,6);assert.equal(t.reload,0);
+  }
+  const key=b.member.pass;
+  r.detach(b);step(1);
+  assert.equal(red.ammo,6);assert.equal(red.player,false);
+  const back=player(r,'红',key),snapshot=back.received.at(-1);
+  assert.equal(snapshot.tanks[3][8],6);assert.equal(snapshot.elapsed,g.elapsed);
+  g.hurt(blue,100,red);step(300);
+  assert.equal(blue.hp,6);assert.equal(blue.ammo,6);
+  g.finish(0,'测试');r.tick();
+  assert.ok(a.member);r.start();assert.equal(r.game.capacity,4);
+  assert.ok(r.game.tanks.every(t=>t.ammo===4));
+});
+
+test('one press fires once in a room, even with repeat packets and boosted reload',()=>{
+  for(const elapsed of [30,5500]){
+    const r=new Room(),a=player(r,'蓝');r.start();
+    r.started=Date.now()-elapsed*1000/60;
+    const g=r.game,p=g.hero;
+    g.elapsed=elapsed;g.left=Math.ceil(120-elapsed/60);p.ammo=g.capacity;
+    const fire=msg=>r.command(a,{type:'input',round:1,repeat:true,...msg});
+    fire({fire:true});
+    for(let i=1;i<=4;i++){r.tick(r.started+(elapsed+5*i)*1000/60+.1);fire({})}
+    assert.equal(p.ammo,g.capacity-1);
+    fire({fire:true});r.tick(r.started+(elapsed+21)*1000/60+.1);
+    assert.equal(p.ammo,g.capacity-2);
+  }
+});
+
 test('replacing a connection cannot vacate a reclaimed seat, and abandoned seats expire',()=>{
   const r=new Room(),a=player(r,'灰鲸'),b=player(r,'白鸥');
   const key=a.member.pass,back=player(r,'灰鲸',key);

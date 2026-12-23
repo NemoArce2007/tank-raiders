@@ -145,12 +145,32 @@ test('two touch shots preserve their own directions as the thumb turns again bef
   assert.equal(read('match.hero.y'),18);
 });
 
-test('held fire follows the next turn and a quick mouse click keeps its exact bearing',()=>{
+test('training ignores an old held-fire preference on touch and keyboard, while taps still work',()=>{
+  const {context,click,get}=menu();
+  context.rememberPoses=()=>{};
+  const read=expr=>runInNewContext(expr,context);
+  read('cfg.auto=true');click('start');
+  read('count=0;match.tanks=[match.hero];match.map.fill(".");match.hero.y=18');
+  const e={pointerType:'touch',pointerId:2,currentTarget:get('fire'),preventDefault(){}};
+  const run=()=>read('for(let i=0;i<20;i++)simulation()');
+  get('fire').listeners.pointerdown(e);run();
+  assert.equal(read('match.hero.ammo'),3);
+  context.events.pointerup(e);
+  context.events.keydown({code:'KeyJ',preventDefault(){}});
+  context.events.keydown({code:'KeyJ',repeat:true,preventDefault(){}});
+  run();assert.equal(read('match.hero.ammo'),2);
+  context.events.keyup({code:'KeyJ'});
+  click('pause');
+  assert.doesNotMatch(get('content').innerHTML,/data-setting="auto"/);
+  assert.equal(read('cfg.auto'),true);
+});
+
+test('extended held fire follows the next turn and a quick mouse click keeps its exact bearing',()=>{
   const {context,click}=menu();
   context.rememberPoses=()=>{};context.scale=20;context.cam={x:7,y:18};
   const read=expr=>runInNewContext(expr,context);
-  click('start');
-  read('count=0;cfg.auto=true;match.tanks=[match.hero];match.map.fill(".");match.hero.y=18');
+  read('start(0,"extended");count=0;cfg.auto=true;match.tanks=[match.hero];match.map.fill(".");match.hero.y=18');
+  click('pause');assert.match(context.document.getElementById('content').innerHTML,/data-setting="auto"/);click('back');
   const key=(code)=>context.events.keydown({code,preventDefault(){}});
   key('KeyW');key('KeyJ');read('simulation()');
   context.events.keyup({code:'KeyW'});key('KeyD');
@@ -250,6 +270,41 @@ test('an embedded browser owning window.close cannot intercept dismissals', () =
   for (const name of ['record', 'choose', 'garage', 'guide']) {
     click(name); click('back'); closed();
   }
+});
+
+test('room HUD uses the server clock across skipped frames and late joins, never the extended auto switch', () => {
+  const {context,get}=menu();
+  const {Room}=require('./room');
+  const r=new Room(),peer={send(){}};
+  r.join(peer,{name:'蓝鲸'});r.start();r.started=Date.now()-91000;
+  const g=r.game;
+  g.elapsed=5399;g.left=31;
+  const notices=[],commands=[];
+  Object.assign(context,{location:{hash:''},cream:'#fff',rememberPoses(){},
+    announce:msg=>notices.push(msg),before:r.snapshot(),commands});
+  for(let i=0;i<5;i++)g.step();
+  context.after=r.snapshot();
+  const read=s=>runInNewContext(s,context);
+  read(readFileSync(join(__dirname,'online.js'),'utf8'));
+  read(`
+    cfg.auto=true;roomPlay=new Friends();roomPlay.seat=0;
+    roomPlay.state={level:0,difficulty:'normal',round:1};
+    roomPlay.send=msg=>{commands.push(msg);return true};
+    roomPlay.begin();roomPlay.apply(before);
+  `);
+  assert.equal(read('match.capacity'),4);
+  read('roomPlay.apply(after);roomPlay.apply(before);roomPlay.apply(after)');
+  assert.equal(read('match.capacity'),6);
+  assert.match(get('live').textContent,/炮弹 6 \/ 6/);
+  assert.equal(notices.filter(s=>s.includes('六发')).length,1);
+  read('roomPlay.begin();roomPlay.apply(after)');
+  assert.equal(notices.filter(s=>s.includes('六发')).length,1);
+  assert.equal(read('match.hero.ammo'),6);
+  const e={pointerType:'touch',pointerId:2,currentTarget:get('fire'),preventDefault(){}};
+  get('fire').listeners.pointerdown(e);
+  read('for(let i=0;i<30;i++)roomPlay.advance()');
+  assert.equal(commands.filter(m=>m.fire).length,1);
+  assert.ok(commands.every(m=>!m.repeat));
 });
 
 test('late online frames do not pull a stopped tank back before its inputs are acknowledged', () => {

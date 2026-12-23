@@ -168,7 +168,9 @@ function dialog(s,title,html,options=[]){
 }
 const grade=(stars=[])=>'<span class="grade">'+[0,1,2].map(i=>'<svg class="'+(stars[i]?'gold':'')+'"><use href="#star"/></svg>').join('')+'</span>';
 const options=()=>'<div class="preference"><b>摇杆灵敏度</b><div class="switcher" role="group" aria-label="摇杆灵敏度" id="sensitivity"></div></div>'+
-  '<div class="options">'+[['auto','长按连发'],['assist','辅助瞄准'],['radar','小地图'],['sound','音效']].map(([k,v])=>'<button class="setting '+(cfg[k]?'on':'')+'" aria-pressed="'+cfg[k]+'" data-setting="'+k+'">'+v+' '+(cfg[k]?'开':'关')+'</button>').join('')+'</div>';
+  '<div class="options">'+[['auto','长按连发'],['assist','辅助瞄准'],['radar','小地图'],['sound','音效']]
+    .filter(([k])=>k!=='auto'||match?.extended)
+    .map(([k,v])=>'<button class="setting '+(cfg[k]?'on':'')+'" aria-pressed="'+cfg[k]+'" data-setting="'+k+'">'+v+' '+(cfg[k]?'开':'关')+'</button>').join('')+'</div>';
 function bindOptions(){
   switcher('sensitivity',['柔和','标准','灵敏'],cfg.sensitivity,value=>{cfg.sensitivity=Number(value)});
   for(const o of all('[data-setting]'))o.onclick=()=>{
@@ -235,7 +237,8 @@ function help(tab=0){
   const rule=(a,b)=>'<div class="rule"><b>'+a+'</b><p>'+b+'</p></div>';
   let desc;
   if(tab===0)desc=rule('电脑','WASD 或方向键移动并转向，松开后保持朝向。也能按住鼠标右键，朝指针方向行驶。')+
-    rule('开火','按 J 或空格朝车头发射。也能用鼠标左键点射目标。每次消耗一发，最多储存四发，逐颗自动装填。')+
+    rule('开火','按 J、空格或点击开火键，每点一次消耗一发。连续点击可快速打出多发。人机训练和好友联机只支持点射。扩展玩法可在暂停菜单开启长按连发。')+
+    rule('弹仓','开局四发，逐颗自动装填。好友联机剩 30 秒时弹仓增至六格，在场坦克立即补两发，后续装填加快。人机训练全程四个弹位。')+
     rule('瞄准','敌车中心进入金色扇形且前方无遮挡时，开火会自动微调角度。边走边点射，每发记住按下时的方向。炮弹出膛后直飞，鼠标点射按指针方向发射。')+
     rule('手机','按住左下角固定摇杆，轻推慢走，回到中心停车，划过中心掉头。右手可同时点按炮弹开火。可在下方或对局菜单调整灵敏度。')+
     rule('难度','开局前可选简单、普通或困难。难度越高，敌人反应越快、瞄得越准，回防也越早。')+
@@ -249,7 +252,7 @@ function help(tab=0){
     rule('空投','剩余 100、70、40、20 秒时小心红圈。空投能砸毁坦克，打掉箱子四格耐久，再开车拾取道具。')+
     rule('基地','第 1、5 关基地全钢护墙。其余关卡红方左侧、蓝方右侧有黄砖，普通弹可击碎。穿甲弹能逐层拆钢板，打在接缝处可同时打掉相邻两块。打开缺口即可进攻。')+
     rule('守卫','有电脑守卫时，它会在钢墙前方或黄砖一侧巡逻。先解决守卫，或借草丛和伪装绕行。')+
-    rule('铲子','捡到绿色铲子会同时拆掉双方基地的护墙。倒计时不会拆墙，装填速度全程不变。')+
+    rule('铲子','捡到绿色铲子会同时拆掉双方基地的护墙。倒计时不会拆墙。')+
     rule('星级','获胜得一星。获胜时摧毁基地、完成本关挑战各加一星。重复挑战可以补星。');
   if(tab===2)desc=Object.entries(KIT).map(([k,[n,d]])=>'<div class="rule"><span id="badge'+k+'"></span><b>'+n+'</b><p>'+d+'</p></div>').join('')+'<p class="sub c">捡到的弹种持续到换弹种或阵亡。金箱内有雷霆突击。</p>';
   dialog('help','作战手册','<div class="tabs">'+['操作','规则','道具'].map((s,i)=>'<button class="'+(i===tab?'yellow':'blue')+'">'+s+'</button>').join('')+'</div>'+desc,[[phase==='pause'?'返回暂停菜单':'知道了',previousDialog]]);
@@ -305,8 +308,9 @@ function updateInput(){
   }
   input.aim=mouse?.fire&&fingers.size?mouseDir(mouse):null;
   input.assist=cfg.assist&&input.aim==null;
-  input.repeat=!input.taps.length&&cfg.auto;
-  input.shoot=(input.taps.length>0||cfg.auto&&(held.has('Space')||held.has('KeyJ')||fingers.size>0))&&match.hero.hp>0;
+  input.repeat=match.extended&&cfg.auto&&!input.taps.length&&
+    (held.has('Space')||held.has('KeyJ')||fingers.size>0);
+  input.shoot=(input.taps.length>0||input.repeat)&&match.hero.hp>0;
 }
 function queueShot(){
   if(!match.hero.hp||match.hero.fly)return;
@@ -316,7 +320,7 @@ function queueShot(){
 function mouseDir(q){return Math.atan2(q.y-vh/2-(match.hero.y-cam.y)*scale,q.x-vw/2-(match.hero.x-cam.x)*scale)}
 function syncStatus(){
   const m=match,p=m.hero;
-  $('live').textContent='剩余 '+m.left+' 秒　蓝方 '+m.score[0]+'　红方 '+m.score[1]+'　'+m.kit.name+'　耐久 '+p.hp+(p.gun?'　'+KIT[p.gun][0]+(p.reserve?' ×'+p.reserve:''):'')+'　炮弹 '+p.ammo+'　位置 '+Math.round(p.x)+' / '+Math.round(p.y);
+  $('live').textContent='剩余 '+m.left+' 秒　蓝方 '+m.score[0]+'　红方 '+m.score[1]+'　'+m.kit.name+'　耐久 '+p.hp+(p.gun?'　'+KIT[p.gun][0]+(p.reserve?' ×'+p.reserve:''):'')+'　炮弹 '+p.ammo+' / '+m.capacity+'　位置 '+Math.round(p.x)+' / '+Math.round(p.y);
   show('jump',p.jump&&p.hp>0)
 }
 function simulation(){
