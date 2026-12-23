@@ -6,7 +6,7 @@ def build(web=False):
     target = src.parent / ('dist/index.html' if web else 'outputs/坦克奇兵.html')
     target.parent.mkdir(parents=True,exist_ok=True)
     html = (src/'index.tpl').read_text(encoding='utf-8-sig')
-    files = dict(CSS='style.css',LOGO='logo.svg',BATTLE='battle.js',ART='art.js',TERRAIN='terrain.js',DRAW='draw.js',APP='app.js')
+    files = dict(CSS='style.css',LOGO='logo.svg',BATTLE='battle.js',ART='art.js',TERRAIN='terrain.js',DRAW='draw.js',APP='app.js',ONLINE='online.js')
     for tag,file in files.items(): html=html.replace('@@'+tag+'@@',(src/file).read_text(encoding='utf-8-sig'))
     html=html.replace('@@COVER@@',b64encode((src/'cover.png').read_bytes()).decode())
     assert '@@' not in html

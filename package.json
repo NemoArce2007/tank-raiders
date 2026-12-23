@@ -1,0 +1,14 @@
+{
+  "name": "tank-raiders",
+  "version": "1.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "dev": "node dev.js",
+    "test": "node --test src/verify-dialogs.js src/verify-defense.js src/verify-rooms.js && node src/verify.js"
+  },
+  "dependencies": {
+    "@vercel/functions": "4.0.7",
+    "ws": "8.23.4"
+  }
+}

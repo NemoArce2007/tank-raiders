@@ -163,3 +163,42 @@ test('an embedded browser owning window.close cannot intercept dismissals', () =
     click(name); click('back'); closed();
   }
 });
+
+test('late online frames do not pull a stopped tank back before its inputs are acknowledged', () => {
+  const { context } = menu();
+  const { Room } = require('./room');
+  const r = new Room(), peer = {send() {}};
+  r.join(peer, {name: '蓝鲸'});
+  r.start(); r.started = Date.now();
+  Object.assign(context, {
+    location: {hash: ''}, performance: {now: () => 100}, cream: '#fff', rememberPoses() {}, announce() {},
+    firstFrame: r.snapshot(), commands: []
+  });
+  const read = expression => runInNewContext(expression, context);
+  read(readFileSync(join(__dirname, 'online.js'), 'utf8'));
+  read(`
+    roomPlay=new Friends();
+    roomPlay.state={level:0,difficulty:'normal',round:1};roomPlay.seat=0;
+    roomPlay.send=msg=>{commands.push(msg);return true};
+    roomPlay.begin();roomPlay.apply(firstFrame);held.add("KeyW");
+    for(let i=0;i<18;i++)roomPlay.advance();
+    held.clear();roomPlay.advance();
+  `);
+  const y = read('match.hero.y');
+  assert.ok(y < 30.2);
+  read('roomPlay.apply(firstFrame);roomPlay.advance()');
+  assert.ok(Math.abs(read('match.hero.y') - y) < .001);
+  r.command(peer,context.commands[0]);
+  r.tick(r.started+150);
+  context.secondFrame=r.snapshot();
+  read('roomPlay.apply(secondFrame);roomPlay.advance()');
+  assert.equal(read('roomPlay.moves.length'),9);
+  assert.ok(Math.abs(read('match.hero.y') - y) < .001);
+  r.tick(r.started+300);
+  r.command(peer,context.commands.at(-1));
+  r.tick(r.started+350);
+  context.finalFrame=r.snapshot();
+  read('roomPlay.apply(finalFrame);roomPlay.advance()');
+  assert.equal(read('roomPlay.moves.length'),0);
+  assert.ok(Math.abs(read('match.hero.y') - r.game.tanks[0].y) < .001);
+});

@@ -1,0 +1,117 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const {WebSocket}=require('ws');
+const {Room,cleanName,validId}=require('./room');
+const {attach}=require('./hub');
+
+function player(room,name,pass){
+  const p={received:[],send(data){this.received.push(data)}};
+  room.join(p,{name,pass});return p;
+}
+test('private invitations, balanced 3v3, host authority, capacity and names',()=>{
+  const r=new Room(),a=player(r,'蓝车'),b=player(r,'红车');
+  assert.ok(validId(r.id));
+  assert.equal(cleanName(' <a>\u0000 '),'a');
+  assert.equal(player(r,'蓝车').received[0].type,'denied');
+  assert.ok(!JSON.stringify(r.lobby()).includes(a.member.pass));
+  r.command(b,{type:'start',round:0});assert.equal(r.game,null);
+  r.command(b,{type:'settings',level:4});assert.equal(r.level,0);
+  r.command(a,{type:'settings',level:2,difficulty:'hard'});assert.equal(r.level,2);
+  r.command(b,{type:'team',team:0});assert.equal(b.member.seat,1);
+  for(let i=0;i<4;i++)player(r,'车'+i);
+  assert.equal(player(r,'老七').received[0].type,'denied');
+  assert.equal(new Set(r.members.map(m=>m.seat)).size,6);
+  r.command(a,{type:'team',team:1});assert.equal(a.member.seat,0);
+  r.command(a,{type:'start',round:0});
+  assert.equal(r.game.tanks.filter(t=>t.player).length,6);
+  assert.equal(r.game.difficulty,'hard');
+  assert.equal(r.game.left,120);
+});
+test('server runs both sides, AI takes empty and disconnected seats, clients never dictate HP',()=>{
+  const r=new Room(),a=player(r,'小蓝'),b=player(r,'小红'),key=b.member.pass;
+  r.command(a,{type:'start',round:0});
+  const g=r.game;
+  assert.equal(g.tanks.filter(t=>!t.player).length,4);
+  assert.equal(player(r,'迟到').received[0].type,'denied');
+  r.started=Date.now();
+  for(const p of [a,b]){
+    r.command(p,{type:'input',round:1,x:.4,y:p===a?-1:1,fire:true,hp:999,team:1});
+  }
+  r.tick(r.started+180);
+  assert.ok(g.tanks[0].y<31.4&&g.tanks[3].y>1.6);
+  assert.deepEqual(g.tanks.map(t=>t.hp),[6,3,3,6,3,3]);
+  assert.equal(g.tanks[3].ammo,3);
+  assert.ok(g.tanks[4].walk>0);
+  r.detach(b);assert.equal(g.tanks[3].player,false);
+  const back=player(r,'小红',key);
+  assert.equal(back.member.seat,3);assert.equal(g.tanks[3].player,true);
+  assert.ok(back.received.some(m=>m.type==='frame'));
+  r.detach(a,true);assert.equal(r.host,back.member);
+  g.bases[0].hp=1;g.hurt(g.bases[0],1,g.tanks[3]);r.tick();
+  assert.equal(r.summary.win,1);assert.equal(r.game,null);
+  r.command(back,{type:'start',round:1});assert.equal(r.round,2);
+  assert.ok(!r.game.tanks[0].player&&r.game.tanks[3].player);
+});
+test('replacing a connection cannot vacate a reclaimed seat, and abandoned seats expire',()=>{
+  const r=new Room(),a=player(r,'灰鲸'),b=player(r,'白鸥');
+  const key=a.member.pass,back=player(r,'灰鲸',key);
+  assert.equal(a.received.at(-1).type,'denied');
+  r.detach(a);
+  assert.equal(r.host.peer,back);
+  assert.equal(r.members.length,2);
+  r.detach(b);
+  r.tick(Date.now()+16000);
+  assert.equal(r.members.length,1);
+  r.start();
+  assert.equal(r.game.tanks.filter(t=>t.player).length,1);
+  assert.ok(!JSON.stringify(r.snapshot()).includes(key));
+});
+test('one server clock plays a whole round and returns all clients to the same result',()=>{
+  const r=new Room(),a=player(r,'甲'),b=player(r,'乙');r.start();
+  for(let time=0;time<=120200&&r.game;time+=150)r.tick(r.started+time);
+  assert.ok(r.summary.seconds<=120);
+  assert.deepEqual(a.received.at(-1).summary,b.received.at(-1).summary);
+  assert.equal(r.game,null);
+});
+test('separate function instances exchange invitations, controls and results through a shared mailbox',{timeout:13500},async t=>{
+  const data=new Map(),cache={get:async k=>structuredClone(data.get(k)),set:async(k,v)=>data.set(k,structuredClone(v))};
+  const hosts=[],peers=[];
+  t.after(()=>{for(const p of peers)p.close();for(const h of hosts){h.rooms.clear();h.wss.close();h.server.close()}});
+  async function open(){
+    const server=http.createServer(),hub=attach(server,cache);hosts.push({...hub,server});
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const s=new WebSocket('ws://127.0.0.1:'+server.address().port+'/api/room');
+    peers.push(s);s.messages=[];
+    s.on('message',data=>s.messages.push(JSON.parse(data)));
+    await new Promise(resolve=>s.once('open',resolve));
+    s.post=msg=>s.send(JSON.stringify(msg));
+    s.until=async fn=>{
+      for(let i=0;i<240;i++){
+        const m=s.messages.find(fn);if(m)return m;
+        await new Promise(resolve=>setTimeout(resolve,20));
+      }
+      assert.fail('missing message, got '+s.messages.slice(-3).map(m=>m.type));
+    };
+    return s;
+  }
+  const a=await open(),b=await open();
+  a.post({type:'create',name:'一'});
+  const token=(await a.until(m=>m.type==='welcome')).room;
+  b.post({type:'join',room:token,name:'二'});
+  const seat=(await b.until(m=>m.type==='welcome')).seat;
+  assert.equal(seat,3);
+  const r=hosts[0].rooms.get(token);
+  const extra=[player(r,'三'),player(r,'四'),player(r,'五')];
+  b.post({type:'team',team:0});
+  await b.until(m=>m.type==='notice'&&m.reason.includes('满'));
+  for(const p of extra)r.detach(p,true);
+  a.post({type:'start',round:0});
+  await b.until(m=>m.type==='frame');
+  r.started=Date.now();
+  b.post({type:'input',y:1,round:1,fire:true});
+  await a.until(m=>m.type==='frame'&&m.tanks[3][8]===3);
+  await b.until(m=>m.type==='frame'&&m.tanks[3][1]>1.55);
+  r.game.finish(0,'测试');
+  await b.until(m=>m.type==='lobby'&&m.summary?.win===0);
+});

@@ -115,7 +115,7 @@ p{font-weight:700;line-height:1.7;margin:.4em 0;font-size:.95em}
 .team.reds{background:#eb4d41}
 .team h3{margin:0;text-align:center;padding:.2em 0;font-size:1.25em;text-shadow:0 2px #1f22468c}
 .team h3 strong{font:1000 1.4em Consolas,monospace;vertical-align:middle;margin-left:.3em}
-.team>div{display:grid;grid-template-columns:1.35fr 1fr 1fr;color:#112f54;text-align:center;background:#e2f6ff;line-height:2.04}
+.team>div{display:grid;grid-template-columns:minmax(0,1.65fr) 1fr 1fr;color:#112f54;text-align:center;background:#e2f6ff;line-height:2.04}
 .reds>div{background:#ffdfce}
 .team>div:first-of-type{font-size:.86em;background:#143065;color:#d9eeff}
 .team>div.mine{background:#ffde5c}
@@ -239,3 +239,61 @@ p{font-weight:700;line-height:1.7;margin:.4em 0;font-size:.95em}
  .options{display:grid;grid-template-columns:1fr 1fr}
  .options .setting{min-height:36px}
 }
+
+.launch{display:grid;grid-template-columns:1fr 1fr;gap:1em;width:min(39vw,68vh)}
+.launch #start,.launch #friends{width:100%;font-size:2.1em;line-height:1.1;height:2.94em;padding:.15em .42em .24em;letter-spacing:.05em;border-radius:.48em;gap:.35em}
+#friends{--hi:#9bfff9;--col:#10bdb6;--lo:#079696;--shade:#02626d;--glow:#1cd9bf;text-shadow:0 .09em #035663}
+#friends svg{width:1.12em;height:1.12em}
+#friends span{display:flex;align-items:center;flex-direction:column;gap:.14em}
+#friends small{font-size:.45em;color:#e1ffff;letter-spacing:.07em}
+#nicknameForm{margin:.4em auto 0;max-width:22em}
+#nicknameForm label{display:block;margin-bottom:.36em}
+#content input,.roomPrefs select{font:inherit;font-size:max(16px,1em);border:2px solid var(--ink);border-radius:.55em;color:var(--ink);background:white;min-width:0;touch-action:manipulation;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+#content input{width:100%;padding:.63em .8em}
+#nameHint{color:#b73123;font-size:.94em;margin:.54em 0}
+#nameHint:empty{display:none}
+.squads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8em}
+.squad{border:3px solid var(--navy);background:#e2f6ff;border-radius:.68em;overflow:hidden}
+.squad.ruby{background:#ffebe1}
+.squad h3{margin:0;padding:.24em .62em;display:flex;align-items:center;justify-content:space-between;gap:.2em;min-height:max(2.4em,42px);font-size:1.04em;color:white;background:#166ed4}
+.squad.ruby h3{background:#d6433e}
+.squad h3 button,.squad h3 span{font-size:.82em;letter-spacing:.04em}
+.squad h3 button{color:var(--navy);background:#fff3c9;border-radius:.5em;min-height:34px;padding:.35em .54em;touch-action:manipulation}
+.pilot{display:flex;align-items:center;padding:.3em .6em;gap:.45em;min-height:2.74em}
+.pilot+.pilot{border-top:1px solid #1230562e}
+.pilot b,.team>div>b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.pilot small{margin-left:auto;font-size:.78em;white-space:nowrap}
+.pilot.self{background:#ffe268}
+.pilot.empty{color:#58677c;font-size:.95em}
+.tankMark{width:1.84em;flex:none}
+.tankMark canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.empty canvas{opacity:.55;filter:grayscale(1)}
+.roomPrefs{display:flex;align-items:center;justify-content:space-between;gap:.5em;margin:1em auto .5em}
+.roomPrefs label{display:flex;align-items:center;gap:.48em;white-space:nowrap;min-width:0}
+.roomPrefs select{padding:.32em .57em;max-width:100%;font-size:1em}
+.roomPrefs select:disabled{color:#365170;opacity:1}
+.roomTip{text-align:center;margin:.65em 0 0;font-size:.94em;color:#514625}
+#content[data-scene="members"]+#actions button{padding-left:.85em;padding-right:.85em}
+@media(max-aspect-ratio:6/5){.launch{width:48vw}}
+@media(orientation:portrait){.launch{width:min(90vw,56vh);gap:.8em}.launch #start,.launch #friends{font-size:2.48em;border-width:3px}}
+@media(max-width:486px){
+ .squads{gap:.42em}
+ #content[data-scene="members"]{padding:.9em .72em}
+ .squad{border-width:2px}.squad h3{padding:.25em .44em;font-size:1em}
+ .pilot{padding:.32em .36em;gap:.18em}.tankMark{width:1.52em}
+ .roomPrefs label{gap:.25em}.roomPrefs select{padding:.4em .19em}
+ #content[data-scene="members"]+#actions{gap:.5em}
+ #content[data-scene="members"]+#actions button{padding-left:.55em;padding-right:.55em}
+}
+@media(orientation:landscape) and (max-height:520px){
+ .launch{width:max(244px,min(44vw,76vh));gap:1em}
+ .launch #start,.launch #friends{font-size:max(16px,2.45em);height:2.84em;border-width:2px}
+ #content[data-scene="members"]{padding:.54em .84em}
+ .squad h3{min-height:32px;padding:.12em .6em}
+ .squad h3 button{min-height:29px}
+ .pilot{padding:.08em .42em;min-height:2.05em}
+ .roomPrefs{margin:.45em auto .2em}
+ .roomTip{margin:.32em auto}
+ #nicknameForm{margin:0 auto}
+}
+@media(max-height:360px) and (orientation:landscape){.roomTip{display:none}}
