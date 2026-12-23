@@ -1,10 +1,26 @@
-const assert=require('node:assert/strict'),{Battle,STAGES,W,H,DT,GARAGE,TUNE,cameraScale,loadout,experience,profile,recordResult}=require('./battle.js');
+const assert=require('node:assert/strict'),{Battle,STAGES,W,DT,R,GARAGE,TUNE,cameraScale,loadout,experience,profile,recordResult}=require('./battle.js');
 function test(name,run){run();console.log('PASS',name)}
 const fixture=()=>{
  const b=new Battle(0,3881);
  b.tanks=[b.hero];b.hero.x=14.5;b.hero.y=14.5;b.map.fill('.');return b
 };
 const wait=(b,n)=>{while(n-->0)b.step()};
+test('26-cell islands have symmetric starts and open routes for full-size tanks',()=>{
+ const heights=[38,34,38,34,34,38];
+ assert.equal(W,26);assert.equal(STAGES.length,heights.length);
+ for(const [i,h] of heights.entries()){
+  const b=new Battle(i,135);
+  assert.equal(b.height,h);assert.equal(b.map.length,W*h);
+  assert.deepEqual(b.map,b.map.slice().reverse());
+  assert.deepEqual(b.tanks.map(t=>[t.x,t.y]),[[7,h-1],[13,h-5],[19,h-1],[19,1],[13,5],[7,1]]);
+  // Flood fill using real hull clearance, without breaking bricks or jumping.
+  const reachable=new Set([b.hero.y*W+b.hero.x]);
+  for(const k of reachable)for(const n of [k+1,k-1,k+W,k-W]){
+   if(!reachable.has(n)&&b.clear(n%W,Math.floor(n/W)))reachable.add(n);
+  }
+  for(const t of b.tanks)assert.ok(reachable.has(t.y*W+t.x),'island '+(i+1)+' blocked spawn '+t.id);
+ }
+});
 test('four round bursts, cooldown and progressive reload',()=>{
   const b=fixture();
   for(let i=0;i<4;i++){b.step({shoot:true});assert.equal(b.hero.ammo,3-i);wait(b,8)}
@@ -82,26 +98,30 @@ test('no automatic gate, ammo expansion or reload acceleration, including old sa
   }
  }
 });
-test('every island has two mirrored yellow flanks, normal shots can attack early',()=>{
+test('only mixed defenses allow an early flank attack with normal shells, from both sides',()=>{
  for(let stage=0;stage<6;stage++)for(const team of [0,1]){
   const b=new Battle(stage,99),p=b.tanks[team?3:0],base=b.bases[1-team];
-  p.player=true;b.tanks=[p];p.x=team?20.5:8.5;p.y=base.y;p.angle=team?Math.PI:0;
-  assert.equal(b.map.filter(c=>c==='f').length,8);assert.equal(b.map.filter(c=>c==='h').length,30);
-  assert.ok(!b.line(p,base));assert.ok(b.line(p,base,false,true));
+  p.player=true;b.tanks=[p];p.x=base.x+(team?6:-6);p.y=base.y;p.angle=team?Math.PI:0;
+  const steel=stage===0||stage===4;
+  assert.equal(b.armored,steel);
+  assert.equal(b.map.filter(c=>c==='f').length,steel?0:8);
+  assert.ok(!b.line(p,base));assert.equal(b.line(p,base,false,true),!steel);
   for(let i=0;i<2;i++){b.step({shoot:true});wait(b,19)}
-  assert.equal(base.hp,4);assert.ok(b.line(p,base));b.step({shoot:true});wait(b,30);
-  assert.equal(base.hp,3);assert.ok(b.left>118);assert.equal(b.open,false);
-  assert.equal(b.map.filter(c=>c==='h').length,30);
+  assert.equal(base.hp,4);assert.equal(b.line(p,base),!steel);b.step({shoot:true});wait(b,30);
+  assert.equal(base.hp,steel?4:3);assert.ok(b.left>118);assert.equal(b.open,false);
+  assert.equal(b.map.filter(c=>c==='h').length,steel?40:32);
  }
 });
-test('ordinary shots bounce, AP destroys just one steel plate before hitting the HQ',()=>{
- const b=new Battle(0,99),p=b.hero;b.tanks=[p];p.x=14.5;p.y=8.5;
- const gate=3*W+14;b.step({shoot:true});wait(b,33);
+test('ordinary shots bounce and AP clears two steel layers one plate at a time',()=>{
+ const b=new Battle(0,99),p=b.hero;b.tanks=[p];p.x=W/2+.5;p.y=6.5;
+ const gate=3*W+W/2;b.step({shoot:true});wait(b,19);
  assert.equal(b.map[gate],'h');assert.equal(b.bases[1].hp,4);
  b.collect(p,{type:'ap'});b.step({shoot:true});wait(b,22);
  assert.equal(b.map[gate],'.');assert.equal(b.map[gate-1],'h');assert.equal(b.bases[1].hp,4);
- b.step({shoot:true});wait(b,26);assert.equal(b.bases[1].hp,2);
- b.step({shoot:true});wait(b,26);assert.ok(b.left>118);assert.equal(b.result.win,0);
+ assert.equal(b.map[gate-W],'h');
+ b.step({shoot:true});wait(b,20);assert.equal(b.map[gate-W],'.');assert.equal(b.bases[1].hp,4);
+ b.step({shoot:true});wait(b,20);assert.equal(b.bases[1].hp,2);
+ b.step({shoot:true});wait(b,20);assert.ok(b.left>118);assert.equal(b.result.win,0);
 });
 test('only collecting the shovel clears both forts without touching regular terrain',()=>{
  for(let i=0;i<6;i++){
@@ -130,8 +150,8 @@ test('brick, steel, water and AP collision',()=>{
 test('two close shots open a driveable route through stage 2 starting wall',()=>{
  const b=new Battle(1,993),p=b.hero;b.tanks=[p];
  for(let i=0;i<45;i++)b.step({x:0,y:-1});
- assert.ok(p.y>=27);b.step({shoot:true});wait(b,12);b.step({shoot:true});wait(b,12);
- for(let i=0;i<46;i++)b.step({x:0,y:-1});assert.ok(p.y<25,'stuck at '+p.y);
+ assert.ok(p.y>=b.height-6);b.step({shoot:true});wait(b,12);b.step({shoot:true});wait(b,12);
+ for(let i=0;i<60;i++)b.step({x:0,y:-1});assert.ok(p.y<b.height-8-R,'stuck at '+p.y);
 });
 test('a point-blank shot widens a one-cell slit, a ranged shot leaves it intact',()=>{
  for(const dir of [0,Math.PI/2,Math.PI,-Math.PI/2]){
@@ -149,12 +169,12 @@ test('a point-blank shot widens a one-cell slit, a ranged shot leaves it intact'
 });
 test('the computer can fire at a yellow flank before a shovel drops',()=>{
  const b=new Battle(1,1048),t=b.tanks[3],base=b.bases[0];b.tanks=[t];
- Object.assign(t,{x:19.5,y:base.y});Object.assign(t.ai,{wait:0,depart:0,tick:0});
+ Object.assign(t,{x:base.x+5,y:base.y});Object.assign(t.ai,{wait:0,depart:0,tick:0});
  b.decide(t);assert.equal(t.ammo,3);assert.ok(Math.cos(t.angle)<-.99);wait(b,20);
  assert.ok(b.map.filter(c=>c==='f').length<8);assert.equal(b.bases[1].hp,4);
 });
 test('base destruction immediately ends the round',()=>{
- const b=new Battle(0,812),p=b.hero;b.tanks=[p];p.x=14.5;p.y=8.5;
+ const b=new Battle(0,812),p=b.hero;b.tanks=[p];p.x=W/2;p.y=6.5;
  b.collect(p,{type:'breach'});for(let i=0;i<4;i++){b.step({shoot:true});wait(b,8)}
  wait(b,31);assert.equal(b.bases[1].hp,0);assert.deepEqual(b.result.stars,[true,true,false]);assert.equal(b.result.win,0);
 });
@@ -174,8 +194,15 @@ test('7 pickups, three-way healing fire, camouflage and water jump',()=>{
 });
 test('bots advance in lanes and first contact includes a reaction delay',()=>{
  const b=new Battle(0,926);
- for(let n=0;n<48;n++)b.step();
- assert.ok(b.tanks.slice(1).every(t=>t.walk>2&&Math.abs(t.vx)<1e-4));
+ const starts=b.tanks.map(t=>t.x);
+ for(let n=0;n<48;n++){
+  b.step();
+  for(const t of b.tanks.slice(1))if(t.walk<=2)assert.equal(t.x,starts[t.id]);
+ }
+ assert.ok(b.tanks.slice(1).every(t=>t.walk>2));
+ // The centre pair now encounters steel earlier. Both must steer around it.
+ for(let n=48;n<160;n++)b.step();
+ for(const t of [b.tanks[1],b.tanks[4]])assert.ok(Math.abs(t.x-W/2)>2&&b.clear(t.x,t.y));
  const t=b.tanks[3],p=b.hero;b.tanks=[p,t];b.map.fill('.');
  Object.assign(p,{x:14.5,y:14.5});Object.assign(t,{x:14.5,y:10.5});
  Object.assign(t.ai,{depart:0,tick:0,wait:0,hold:0,lock:-1});
@@ -190,9 +217,9 @@ for(let i=0;i<6;i++)test('island '+(i+1)+' / start positions, fair rules, access
   let maxdist=0;
   for(let k=0;k<=7200&&!b.result;k++){
     b.step({bot:true});if(k%15===0)for(const t of b.tanks){
-      assert.ok(Number.isFinite(t.x+t.y)&&t.x>0&&t.x<W&&t.y>=0&&t.y<H);
+      assert.ok(Number.isFinite(t.x+t.y)&&t.x>0&&t.x<W&&t.y>=0&&t.y<b.height);
       assert.ok(t.ammo>=0&&t.ammo<=4&&t.hp>=0&&t.hp<=t.max);
-      if(t.team===0)maxdist=Math.max(maxdist,H-t.y)
+      if(t.team===0)maxdist=Math.max(maxdist,b.height-t.y)
     }
   }
   assert.ok(maxdist>14);assert.ok(b.result);assert.equal(b.score[0],b.tanks.slice(0,3).reduce((a,x)=>a+x.kills,0));

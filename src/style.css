@@ -56,7 +56,7 @@ h1 svg{width:100%;height:auto;overflow:visible}
 #stick{width:calc(var(--btn)*1.45);height:calc(var(--btn)*1.45);left:max(4vw,env(safe-area-inset-left));border:4px solid #fffb;box-shadow:inset 0 2px 0 4px #12275550,0 2px 0 2px #1227557f;background:#11306136;pointer-events:none;display:grid;place-items:center}
 #knob,.round{width:var(--btn);height:var(--btn);border:3px solid #0c2851;box-shadow:0 3px 0 #0a1538,0 5px 0 2px #23264866,inset 0 .08em 0 #fff6a4,inset 0 -.16em 0 #dc6816;background:linear-gradient(#ffe557,#ffab00 65%);color:#fff}
 #knob{width:65%;height:65%;border-radius:50%;font-size:8vh;position:relative}
-#stick,#knob{will-change:transform}
+#knob{will-change:transform}
 #knob:after{content:"";position:absolute;inset:20%;box-shadow:inset 0 0 0 3px #fff9baa6;background:#f69812;border-radius:50%}
 .round{right:max(5vw,env(safe-area-inset-right));bottom:7vh;font-size:calc(var(--btn)*.43);padding:0;opacity:.91}
 #jump{right:max(17vw,calc(6vw + var(--btn)));bottom:calc(7vh + var(--btn)*.8);width:calc(var(--btn)*.72);height:calc(var(--btn)*.72);background:linear-gradient(#48fbff,#1977ed 70%);box-shadow:inset 0 .07em #fff,inset 0 -.12em #104ec4,0 3px #031839}

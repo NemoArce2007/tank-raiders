@@ -35,7 +35,7 @@ test('harder opponents react sooner on every map without changing armour, ammo o
   }
 });
 
-test('both teams screen the soft flank on all six maps instead of chasing distant pickups',()=>{
+test('both teams patrol the fort on all six maps instead of chasing distant pickups',()=>{
   for(const mode of modes)for(let l=0;l<6;l++){
     const b=create(mode,400+l,l);
     for(const guard of [b.tanks[2],b.tanks[5]]){
@@ -120,19 +120,21 @@ test('steering slides along walls and clears a grazing corner without crossing s
 // Never engage defenders. Use identical seeds and steering on every run.
 // A head-on dash should be less reliable against quicker reinforcements.
 function rush(mode,seed){
-  const b=create(mode,seed),p=b.hero;
+  const b=create(mode,seed),p=b.hero,base=b.bases[1];
+  // Start with AP so a raider can actually breach the new steel walls.
+  b.collect(p,{type:'ap'});
+  const lane=base.x-5;
   let defended=false;
   for(let i=0;i<18*60&&!b.result&&p.hp;i++){
-    const lane=p.y>24?7.97:9.03;
     const x=p.x<lane-.04?1:p.x>lane+.04?-1:0;
-    if(p.y<=1.5&&p.x<11)b.step({shoot:true,aim:0,assist:false});
+    if(p.y<=base.y+.24&&p.x<base.x-3)b.step({shoot:true,aim:0,assist:false});
     else b.step({x,y:-1,shoot:p.vy>-.25&&i>0,assist:false,aim:-Math.PI/2});
-    if(p.y<10&&b.tanks.some(t=>t.team&&t.hp&&Math.hypot(t.x-W/2,t.y-1.5)<8))defended=true;
+    if(p.y<10&&b.tanks.some(t=>t.team&&t.hp&&Math.hypot(t.x-base.x,t.y-base.y)<8))defended=true;
   }
   return {defended,won:b.result?.win===0&&b.bases[1].hp===0};
 }
 
-test('first-map left-flank raid across 48 seeds per setting',()=>{
+test('first-map armor-piercing left-flank raid across 48 seeds per setting',()=>{
   const stats=modes.map(mode=>{
     const runs=Array.from({length:48},(_,i)=>rush(mode,444+107*i));
     const wins=runs.filter(r=>r.won).length,guards=runs.filter(r=>r.defended).length;

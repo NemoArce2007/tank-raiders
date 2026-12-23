@@ -7,7 +7,8 @@ let keep=true;
 function save(){try{localStorage.setItem(KEY,JSON.stringify(cfg));keep=true}catch(e){keep=false}}
 let roomPlay=null;
 let phase='home',match=null,scene='',count=0,stage=cfg.classic.level,frameDelta=0,bonus=0,lastFrame=0,acc=0,pending=null;
-const held=new Set(),input={x:0,y:0,aim:null,shoot:false,leap:false},joy={id:null,x:0,y:0,dx:0,dy:0},fingers=new Set();
+const fieldSize=level=>W+' × '+ARENAS[level].height+' 格';
+const held=new Set(),input={x:0,y:0,aim:null,shoot:false,leap:false},joy={id:null,cx:0,cy:0,dx:0,dy:0},fingers=new Set();
 let buffer=0,mouse=null,touch=matchMedia('(pointer:coarse)').matches||innerHeight>innerWidth;
 const setTouch=v=>{touch=v;document.body.classList.toggle('touch',v)};
 function show(id,on){$(id).hidden=!on}
@@ -87,7 +88,7 @@ async function toggleFull(){
 }
 function reset(){
   held.clear();fingers.clear();buffer=0;mouse=null;joy.id=null;joy.dx=joy.dy=0;
-  $('knob').style.transform='';$('stick').removeAttribute('style');$('fire').classList.remove('pressed');
+  $('knob').style.transform='';$('fire').classList.remove('pressed');
   Object.assign(input,{x:0,y:0,aim:null,shoot:false,leap:false});
 }
 function hideDialog(){
@@ -208,7 +209,7 @@ function levels(mode='classic'){
     [[ext?'返回选车':'返回营地',previousDialog,'blue'],[ext?'扩展出击':'人机训练',()=>start(s.level,mode)]]);
   difficultyBar(mode);
   $('levels').dataset.mode=mode;
-  const tip=()=>{$('tip').innerHTML='<p class="c">'+STAGES[s.level][1]+'</p><p class="c sub">三星目标　获胜 · 摧毁敌方基地 · '+STAGES[s.level][2]+'</p>'};
+  const tip=()=>{$('tip').innerHTML='<p class="c">'+fieldSize(s.level)+'　'+STAGES[s.level][1]+'</p><p class="c sub">三星目标　获胜 · 摧毁敌方基地 · '+STAGES[s.level][2]+'</p>'};
   STAGES.forEach(([name],i)=>{
     const b=document.createElement('button');
     b.className='stage'+(i===s.level?' sel':'');
@@ -235,7 +236,7 @@ function help(tab=0){
   let desc;
   if(tab===0)desc=rule('电脑','WASD 或方向键移动并转向，松开后保持朝向。也能按住鼠标右键，朝指针方向行驶。')+
     rule('开火','按 J 或空格朝车头发射。也能用鼠标左键点射目标。每次消耗一发，最多储存四发，逐颗自动装填。')+
-    rule('手机','左半屏拖动摇杆，右侧点按炮弹开火。轻推慢走，推远后往回划即可掉头。在下方或暂停菜单调整灵敏度。')+
+    rule('手机','按住左下角固定摇杆，轻推慢走，回到中心停车，划过中心掉头。右手可同时点按炮弹开火。可在下方或对局菜单调整灵敏度。')+
     rule('难度','开局前可选简单、普通或困难。难度越高，敌人反应越快、瞄得越准，回防也越早。')+
     rule('突击','拾取闪电道具后才会出现突击键。按 K、Shift 或点闪电发动突击。')+
     rule('模式','人机训练固定六格耐久、四发普通弹，电脑三格。选车与升级只在「扩展玩法」中生效。')+
@@ -245,8 +246,8 @@ function help(tab=0){
     rule('计分','时间到时比较击毁数，同分时首杀方胜。双方都没有击毁记录则平局。战车被毁后 5 秒复活。')+
     rule('地形','砖墙打碎后可能掉落道具。钢板需要穿甲弹。躲进草丛可隐蔽，近身或开火会暴露。加速带可短暂提速。')+
     rule('空投','剩余 100、70、40、20 秒时小心红圈。空投能砸毁坦克，打掉箱子四格耐久，再开车拾取道具。')+
-    rule('基地','随时可攻。普通弹能打掉红方左侧或蓝方右侧的黄砖。穿甲弹可拆钢板，再从缺口射击基地。')+
-    rule('守卫','双方各留一辆车巡逻。逼近基地会引来拦截，先解决守卫，或借草丛和伪装绕行。')+
+    rule('基地','第 1、5 关基地全钢护墙。其余关卡红方左侧、蓝方右侧有黄砖，普通弹可击碎。穿甲弹能逐块拆钢板，打开缺口后即可攻击基地。')+
+    rule('守卫','有电脑守卫时，它会在钢墙前方或黄砖一侧巡逻。先解决守卫，或借草丛和伪装绕行。')+
     rule('铲子','捡到绿色铲子会同时拆掉双方基地的护墙。倒计时不会拆墙，装填速度全程不变。')+
     rule('星级','获胜得一星。获胜时摧毁基地、完成本关挑战各加一星。重复挑战可以补星。');
   if(tab===2)desc=Object.entries(KIT).map(([k,[n,d]])=>'<div class="rule"><span id="badge'+k+'"></span><b>'+n+'</b><p>'+d+'</p></div>').join('')+'<p class="sub c">捡到的弹种持续到换弹种或阵亡。金箱内有雷霆突击。</p>';
@@ -343,25 +344,23 @@ function skip(){
   count=.01;cam.x=match.hero.x;cam.y=match.hero.y;
 }
 function startStick(e){
-  // Measure once. On long swipes the origin follows the thumb so reversing
-  // direction doesn't require a trip back to the original press.
-  const box=$('stick').getBoundingClientRect();
-  joy.id=e.pointerId;
-  joy.cx=box.left+box.width/2;joy.cy=box.top+box.height/2;
-  const floating=len(e.clientX-joy.cx,e.clientY-joy.cy)>box.width*.55;
-  joy.x=floating?e.clientX:joy.cx;joy.y=floating?e.clientY:joy.cy;
+  // Start inside the fixed pad. Pointer capture keeps a drag active past its rim.
+  const pad=$('stick'),box=pad.getBoundingClientRect();
+  const cx=box.left+box.width/2,cy=box.top+box.height/2;
+  if(len(e.clientX-cx,e.clientY-cy)>box.width/2)return;
+  joy.id=e.pointerId;joy.cx=cx;joy.cy=cy;
+  joy.travel=(pad.clientWidth-$('knob').offsetWidth)/2;
   joy.range=clip(box.width*.235,16,26)*[1.35,1,.74][cfg.sensitivity];
   drag(e);
 }
 function drag(e){
-  const dx=e.clientX-joy.x,dy=e.clientY-joy.y,d=len(dx,dy),r=joy.range;
+  const dx=e.clientX-joy.cx,dy=e.clientY-joy.cy,d=len(dx,dy),r=joy.range;
   const ux=d?dx/d:0,uy=d?dy/d:0,travel=Math.min(d,r);
-  if(d>r){joy.x=e.clientX-ux*r;joy.y=e.clientY-uy*r}
   // Suppress tiny tremors, preserve fine steering and reach full speed early.
   const v=1-sq(1-clip((travel-2)/(r-2),0,1));
   joy.dx=v*ux;joy.dy=v*uy;
-  $('stick').style.transform='translate3d('+(joy.x-joy.cx)+'px,'+(joy.y-joy.cy)+'px,0)';
-  $('knob').style.transform='translate3d('+ux*travel+'px,'+uy*travel+'px,0)';
+  const offset=joy.travel*travel/r;
+  $('knob').style.transform='translate3d('+ux*offset+'px,'+uy*offset+'px,0)';
 }
 function point(e){
   if(phase!=='game'||match.result)return;e.preventDefault();enableAudio();
@@ -396,7 +395,7 @@ window.addEventListener('pointermove',e=>{
 });
 function pointerEnd(e){
   if(e.pointerId===joy.id){
-    joy.id=null;joy.dx=joy.dy=0;$('knob').style.transform='';$('stick').removeAttribute('style')
+    joy.id=null;joy.dx=joy.dy=0;$('knob').style.transform=''
   }
   if(e.pointerType==='mouse'&&mouse){mouse.move=false;if(!buffer)mouse=null}
   fingers.delete(e.pointerId);if(!fingers.size)$('fire').classList.remove('pressed')

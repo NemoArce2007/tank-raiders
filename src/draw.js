@@ -1,4 +1,4 @@
-let vw=0,vh=0,dpr=1,scale=1,unit=1,cam={x:CX,y:CY},field=null,revision=-1,radar=null;
+let vw=0,vh=0,dpr=1,scale=1,unit=1,cam={x:CX,y:0},field=null,revision=-1,radar=null;
 const view=document.getElementById('screen'),g=view.getContext('2d',{alpha:false});
 const {r:rect,poly,cut:bevel}=brush(g);
 let particles=[],tags=[],tracks=[],wrecks=[],pulse=0,shake=0,chat=[],alert=null,streak=null,enemyFlare=0;
@@ -173,7 +173,7 @@ function drawField(){
   const offscreen=t=>t.x<x0||t.x>x1||t.y<y0||t.y>y1;
   g.drawImage(field,-edge*T,-edge*T);
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-    if(inside(x,y)&&m.map[index(x,y)]!=='~')continue;
+    if(inside(x,y,m.height)&&m.map[index(x,y)]!=='~')continue;
     const a=x*87+y*12,b=Math.sin(tm*4+a);if(b<-.2)continue;
     const px=x*T+10+Math.cos(a*.81)*7+Math.cos(tm+a)*3,py=y*T+13+Math.sin(a*.13)*7;
     rect(px,py,Math.round(4+6*b),1,'#ffffff99');
@@ -190,7 +190,7 @@ function drawField(){
     rect(-15,-14,7,5,'#452630');rect(10,10,6,4,'#452630');g.restore()
   }
   if(p.hp&&!p.fly&&count<1.5)cone(p);
-  for(let y=Math.max(0,y0);y<Math.min(H,y1);y++)for(let x=Math.max(0,x0);x<Math.min(W,x1);x++){
+  for(let y=Math.max(0,y0);y<Math.min(m.height,y1);y++)for(let x=Math.max(0,x0);x<Math.min(W,x1);x++){
     const i=y*W+x,c=m.map[i],seed=(i*7+y*23)%8;
     if(c==='g'){
       g.drawImage(sprites['g'+seed],x*T-3,y*T-6);
@@ -203,8 +203,8 @@ function drawField(){
   }
   for(const h of m.bases){
     if(!h.hp)continue;
-    const x=h.x*T,y=h.y*T;g.drawImage(sprites.hq[h.team],x-32,y-41);
-    if(h.hit)circle(x,y,31,'#fff57988');
+    const x=h.x*T,y=h.y*T;g.drawImage(sprites.hq[h.team],x-24,y-31,48,56);
+    if(h.hit)circle(x,y,23,'#fff57988');
     pip(x,y-39,49,5,h.hp,4,h.team?'#ff4d3e':'#3ebfff');
     textAt(h.team!==p.team?'敌方基地':'我方基地',x,y-48,10,h.team?'#ffddd2':'#d2f7ff',3);
   }
@@ -259,7 +259,7 @@ function drawField(){
   drawOverlay(tanks);
 }
 function drawOverlay(tanks){
-  const m=match,p=m.hero,u=unit,v=vw/u,h=vh/u,sm=v<750;
+  const m=match,H=m.height,p=m.hero,u=unit,v=vw/u,h=vh/u,sm=v<750;
   g.save();g.scale(u,u);
   if(cfg.radar){
     const rw=sm?82:106,x=v-20-rw,y=sm?134:18,k=rw/W;
@@ -319,7 +319,7 @@ function drawOverlay(tanks){
     textAt('战车被击毁',v/2,y-13,17,cream,2);textAt(Math.ceil(p.dead)+' 秒后重返战场',v/2,y+13,22,'#ffda37',2)
   }
   if(count>0||count>-.42&&!m.elapsed){
-    if(count>0)textAt(count>1.68?(p.team?'右侧黄砖  ·  普通弹可击碎':'左侧黄砖  ·  普通弹可击碎'):'点按开火  ·  四发逐颗装填',v/2,h*.34,22,'#fff',5);
+    if(count>0)textAt(count>1.68?(m.armored?'钢板护墙  ·  寻找穿甲弹或绿铲':p.team?'右侧黄砖  ·  普通弹可击碎':'左侧黄砖  ·  普通弹可击碎'):'点按开火  ·  四发逐颗装填',v/2,h*.34,22,'#fff',5);
     const label=count>0?Math.ceil(Math.min(count,3)):'出击！';
     const y=h*.48;g.save();g.translate(v/2,y);const s=1+Math.pow(count%1,6)*.35;g.scale(s,s);
     textAt(label,0,6,71,'#c45a21',11);textAt(label,0,0,71,'#ffdf42',7);g.restore()

@@ -1,7 +1,7 @@
 /* 坦克奇兵 · 岛屿战役
    All positions use terrain cells. 60 Hz fixed-step rules are independent of the canvas. */
 'use strict';
-const W=29,H=33,CX=W/2,CY=H/2,TAU=Math.PI*2,R=.635,DT=1/60;
+const MAP_VERSION=2,W=26,CX=W/2,TAU=Math.PI*2,R=.635,DT=1/60;
 const clip=(n,a,b)=>Math.max(a,Math.min(n,b)),sq=n=>n*n,len=Math.hypot,
       dist=(a,b)=>len(a.x-b.x,a.y-b.y),aim=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x),
       delta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a)),index=(x,y)=>Math.floor(y)*W+Math.floor(x),
@@ -17,12 +17,12 @@ const KIT={
   jump:['雷霆突击','向前跳跃，落地向四周发射炮弹','#408bff']
 };
 const STAGES=[
-  ['浅滩前哨','从左路包抄，普通弹可以打穿红方基地的黄砖。','击毁 4 辆敌车',p=>p.kills>=4],
+  ['浅滩前哨','沿草丛包抄，用穿甲弹或绿色铲子拆开钢墙。','击毁 4 辆敌车',p=>p.kills>=4],
   ['双桥水道','河道挡车不挡炮，抢先占领桥头。','完成 3 连击',p=>p.best>=3],
   ['青藤峡谷','草丛可以隐蔽车身，开火会暴露位置。','拾取 3 件道具',p=>p.items>=3],
   ['余晖港口','利用加速带穿过交叉火力。','击毁 7 辆敌车',p=>p.kills>=7],
   ['潮汐要塞','击破金色空投，跳过水道直取基地。','发动 1 次雷霆突击',p=>p.jumps>0],
-  ['风暴之眼','夺取穿甲弹，从侧翼切开钢铁防线。','完成 5 连击',p=>p.best>=5]
+  ['风暴之眼','借加速带抢占中路，绕到黄砖一侧进攻。','完成 5 连击',p=>p.best>=5]
 ];
 const GOALS=['赢得战斗','摧毁敌方基地'];
 const DROPS=[100,70,40,20];
@@ -80,57 +80,75 @@ function recordResult(cfg,m){
   if(m.extended&&m.kit.id)cfg.xp[m.kit.id]=Math.min(6,m.kit.xp+experience(won));
 }
 // . sand, b brick, s steel, ~ pool, g foliage, > accelerator, h base steel, f breakable yellow base bricks
+// Units are small bricks. A pair rotates with the opposing spawn, while
+// mirror places cover on both banks. Each stage shares its rules across modes.
+const ARENAS=[
+  {height:38,armored:true}, {height:34,armored:false},
+  {height:38,armored:false},{height:34,armored:false},
+  {height:34,armored:true}, {height:38,armored:false}
+];
 function makeMap(level){
-  const cells=Array(W*H).fill('.');
-  const rect=(x,y,w,h,c)=>{for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)cells[index(i,j)]=c};
-  const pair=(x,y,w,h,c)=>{rect(x,y,w,h,c);rect(W-x-w,H-y-h,w,h,c)};
+  const {height,armored}=ARENAS[level];
+  const cells=Array(W*height).fill('.');
+  function rect(x,y,w,h,c){
+    if(x<0||y<0||x+w>W||y+h>height)throw RangeError('Terrain outside island '+level);
+    for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++){
+      const k=index(i,j);
+      if(cells[k]!=='.')throw Error('Overlapping terrain '+level+' at '+i+','+j);
+      cells[k]=c;
+    }
+  }
+  const pair=(x,y,w,h,c)=>{rect(x,y,w,h,c);rect(W-x-w,height-y-h,w,h,c)};
   const mirror=(x,y,w,h,c)=>{pair(x,y,w,h,c);pair(W-x-w,y,w,h,c)};
   switch(level){
-    case 0:
-      mirror(0,6,5,2,'~');mirror(5,6,2,2,'b');mirror(8,8,3,2,'g');
-      pair(17,6,3,1,'s');pair(10,6,2,1,'b');
-      mirror(1,10,2,4,'g');mirror(6,11,2,3,'b');pair(8,12,2,2,'b');
-      mirror(11,12,2,2,'s');pair(16,10,3,2,'b');pair(21,5,2,2,'>');
-      pair(2,16,4,2,'b');pair(9,16,2,2,'g');rect(13,16,3,1,'b');
-      break;
-    case 1:
-      pair(0,6,4,3,'g');pair(7,6,3,2,'s');pair(18,6,4,2,'b');
-      mirror(11,9,2,2,'b');pair(20,10,2,3,'s');pair(4,10,3,2,'>');
-      mirror(0,15,5,3,'~');rect(10,15,9,3,'~');rect(13,15,3,3,'g');
-      pair(1,13,3,2,'b');pair(7,13,2,2,'b');pair(17,13,2,2,'g');pair(24,10,3,2,'g');
-      break;
-    case 2:
-      mirror(2,5,2,4,'s');mirror(8,7,3,2,'b');pair(5,6,3,3,'g');
-      pair(12,9,5,2,'g');pair(17,9,2,2,'b');pair(2,11,4,3,'~');
-      pair(22,11,6,2,'g');pair(8,12,3,2,'s');pair(10,14,1,3,'b');pair(12,15,2,2,'>');
-      pair(3,16,4,2,'g');pair(19,13,2,2,'g');pair(20,16,3,1,'b');rect(14,16,1,1,'g');
-      break;
-    case 3:
-      mirror(3,6,5,1,'b');pair(9,5,2,3,'g');pair(20,9,2,2,'>');
-      pair(0,10,7,2,'~');pair(6,11,1,3,'s');pair(22,11,7,2,'b');
-      pair(10,10,4,2,'s');pair(14,10,3,2,'b');pair(17,12,2,2,'g');
-      pair(2,14,2,2,'>');pair(9,14,3,2,'b');pair(14,14,1,2,'b');
-      pair(22,16,4,1,'g');pair(12,16,2,1,'s');break;
-    case 4:
-      pair(1,5,5,2,'s');mirror(7,7,2,2,'>');pair(17,6,2,2,'b');
-      pair(0,10,9,2,'~');pair(13,10,7,2,'~');pair(23,8,3,3,'g');
-      pair(10,11,2,2,'b');pair(19,12,3,1,'s');pair(3,14,3,2,'g');
-      rect(8,15,13,3,'~');rect(12,15,5,3,'.');rect(14,16,1,1,'b');
-      pair(22,15,2,1,'b');pair(26,16,3,1,'~');break;
-    case 5:
-      pair(1,5,3,3,'~');pair(6,6,4,2,'b');pair(17,6,2,2,'g');pair(22,6,4,2,'s');
-      pair(2,10,4,2,'>');pair(8,10,3,2,'s');pair(12,9,5,2,'b');
-      pair(20,10,3,3,'~');pair(26,10,2,3,'g');pair(5,14,3,2,'b');
-      pair(10,13,2,3,'g');pair(12,13,3,1,'s');pair(17,13,2,2,'b');
-      pair(0,16,3,1,'s');pair(9,16,1,2,'b');rect(13,16,3,1,'>');break;
+    case 0: // Shallow banks, a sheltered approach and staggered centre lanes.
+      mirror(0,6,4,2,'~');mirror(4,6,2,2,'s');pair(11,8,4,2,'s');
+      pair(0,12,2,14,'g');pair(2,13,3,2,'b');pair(7,12,2,4,'b');
+      pair(10,14,2,2,'g');pair(12,13,2,3,'b');pair(16,11,4,2,'b');
+      pair(20,14,2,3,'g');pair(3,18,4,2,'b');pair(9,17,3,2,'b');
+      pair(14,16,2,2,'g');break;
+    case 1: // Two river crossings with grass along the banks.
+      pair(6,6,2,2,'b');pair(14,6,7,2,'g');pair(2,8,2,2,'s');
+      pair(9,8,3,2,'b');pair(12,8,3,2,'s');pair(15,8,6,2,'g');
+      pair(0,10,4,2,'~');pair(8,10,14,2,'~');
+      pair(8,12,4,2,'g');pair(18,12,2,2,'g');pair(1,13,2,3,'b');
+      pair(6,15,2,2,'s');pair(8,15,2,2,'b');pair(14,14,2,2,'b');
+      rect(12,16,2,2,'>');break;
+    case 2: // The long brush on the flanks is broken up by firing lanes.
+      pair(0,6,4,2,'~');pair(4,6,2,2,'b');pair(15,7,4,2,'s');
+      pair(20,6,4,2,'g');pair(24,6,2,5,'g');pair(7,9,4,2,'g');
+      pair(0,11,3,6,'g');pair(3,12,3,2,'b');pair(8,13,2,4,'s');
+      pair(10,13,4,2,'b');pair(17,11,4,3,'~');pair(21,12,3,2,'b');
+      pair(17,14,2,4,'g');pair(5,17,2,2,'>');pair(12,17,2,2,'g');
+      pair(1,18,3,2,'b');break;
+    case 3: // Fast side approaches around a sheltered harbour.
+      pair(2,6,5,2,'b');pair(9,6,2,2,'g');pair(18,6,2,2,'>');
+      pair(0,10,8,2,'~');pair(8,10,2,2,'s');pair(12,9,3,2,'b');
+      pair(18,10,4,2,'g');pair(22,10,4,2,'~');pair(4,13,2,2,'>');
+      pair(6,14,3,2,'g');pair(11,14,4,2,'s');pair(17,13,2,3,'b');
+      pair(21,15,3,2,'b');rect(12,16,2,2,'g');break;
+    case 4: // Opposite openings in the two long canals.
+      pair(0,6,4,2,'g');pair(5,7,3,2,'b');pair(12,7,2,2,'>');
+      pair(17,6,4,2,'g');pair(22,8,4,2,'s');
+      pair(0,10,16,2,'~');pair(16,10,2,2,'b');pair(3,12,5,2,'g');
+      pair(12,12,2,2,'b');pair(20,12,4,2,'g');pair(6,15,2,2,'s');
+      pair(8,15,2,2,'b');pair(1,16,4,2,'~');rect(12,16,2,2,'b');break;
+    case 5: // Split the middle into short sight lines with a central boost.
+      mirror(0,6,4,2,'~');pair(4,6,3,2,'b');pair(20,6,2,2,'s');
+      pair(10,8,2,2,'s');pair(12,8,4,2,'b');pair(1,11,2,6,'g');
+      pair(5,12,2,2,'>');pair(7,12,2,4,'b');pair(11,12,4,2,'g');
+      pair(16,12,2,2,'b');pair(20,11,4,2,'~');pair(19,15,2,2,'s');
+      pair(10,16,2,2,'s');pair(12,16,3,2,'b');pair(4,18,4,2,'g');
+      rect(12,18,2,2,'>');break;
   }
-  pair(11,0,2,4,'h');pair(16,0,2,4,'h');pair(13,3,3,1,'h');
-  // A breakable flank for each base. Rotate the whole fortification by 180°.
-  pair(11,0,2,2,'f');
+  // A 2 × 2 HQ sits flush against the edge inside a 6 × 4 fort.
+  pair(CX-3,0,2,2,armored?'h':'f');
+  pair(CX+1,0,2,2,'h');
+  pair(CX-3,2,6,2,'h');
   return cells;
 }
 const solid=c=>'bshf~'.includes(c),hard=c=>c==='s'||c==='h',brick=c=>c==='b'||c==='f';
-const inside=(x,y,r=0)=>x>=r&&x<W-r&&y>=r&&y<H-r;
+const inside=(x,y,height,r=0)=>x>=r&&x<W-r&&y>=r&&y<height-r;
 const touches=(x,y,i,j,r)=>sq(x-clip(x,i,i+1))+sq(y-clip(y,j,j+1))<r*r;
 class Battle{
   constructor(level=0,seed=Date.now(),emit=()=>{},options={}){
@@ -141,12 +159,14 @@ class Battle{
     this.online=Array.isArray(options.seats);
     this.kit=this.extended?loadout(options.vehicle,options.xp):loadout(0);
     this.l=level; this.rand=randomStream(seed);this.emit=emit;
-    this.map=makeMap(level);this.change=0; this.time=120;this.elapsed=0;
+    this.map=makeMap(level);this.height=ARENAS[level].height;this.cy=this.height/2;
+    this.armored=ARENAS[level].armored;this.change=0; this.time=120;this.elapsed=0;
     this.left=120;this.first=-1;this.score=[0,0];this.result=null;
-    this.bases=[0,1].map(team=>({x:CX,y:team?1.5:H-1.5,hp:4,team,hit:0,base:true,alarm:null}));
+    this.bases=[0,1].map(team=>({x:CX,y:team?1:this.height-1,hp:4,team,hit:0,base:true,alarm:null}));
     this.shots=[];this.loot=[];this.boxes=[];this.drops=[];this.tanks=[];this.open=false;this.demolition=null;
-    this.terrainCosts=new Uint8Array(W*H);this.rev=-1;this.stamps=new Int32Array(W*H);
-    this.trace=new Int32Array(W*H);this.cost=new Float32Array(W*H);this.stamp=0;
+    const cells=this.map.length;
+    this.terrainCosts=new Uint8Array(cells);this.rev=-1;this.stamps=new Int32Array(cells);
+    this.trace=new Int32Array(cells);this.cost=new Float32Array(cells);this.stamp=0;
     for(let id=0;id<6;id++){
       const team=Number(id>=3),slot=id%3,player=this.online?!!options.seats[id]:id===0;
       const name=options.seats?.[id]||(id===0&&this.online?'海星':['我','飞鱼','阿栗','黑鸦','大熊','闪电'][id]);
@@ -157,13 +177,14 @@ class Battle{
   }
   spawn(t,initial){
     const k=t.team?-1:1,dir=t.team?Math.PI/2:-Math.PI/2;
-    const spots=[[CX-6*k, CY+15*k],[CX,CY+11*k],[CX+6*k,CY+15*k],[CX+9*k,CY+13*k],[CX-9*k,CY+13*k]];
+    const home=this.bases[t.team].y;
+    const spots=[[CX-6*k,home],[CX,home-4*k],[CX+6*k,home],[CX+9*k,home-2*k],[CX-9*k,home-2*k]];
     const [x,y]=[...spots.slice(t.slot),...spots.slice(0,t.slot)].find(([x,y])=>this.clear(x,y)&&!this.tanks.some(o=>o!==t&&o.hp>0&&dist(o,{x,y})<R*2))||spots[t.slot];
     Object.assign(t,{x,y,angle:dir,face:dir,hp:t.max,ammo:4,reload:0,dead:0,cd:0,hit:0,gun:t.player?this.kit.gun:'',reserve:t.player?this.kit.rounds:0,jump:false,ghost:0,reveal:0,boost:0,protect:initial?0:1.85,fly:null,walk:0,moving:false,fire:0,ai:{tick:.05+.1*this.rand(),yaw:dir,v:0,wait:.36,flank:(t.slot-1)*k,roam:0,hold:0,lock:-1,burst:0,blocked:0,depart:1.4+this.rand()*.45},vx:0,vy:0});
     if(!initial)this.emit('spawn',t);
   }
   clear(x,y,skipBoxes=false){
-    if(!inside(x,y,R))return false;
+    if(!inside(x,y,this.height,R))return false;
     for(let j=Math.floor(y-R);j<=y+R;j++)for(let i=Math.floor(x-R);i<=x+R;i++)
       if(solid(this.map[j*W+i])&&touches(x,y,i,j,R))return false;
     if(this.bases.some(b=>dist({x,y},b)<1.77))return false;
@@ -231,7 +252,7 @@ class Battle{
   nav(){
     if(this.rev===this.change)return;
     this.rev=this.change;
-    for(let y=1;y<H;y++)for(let x=1;x<W;x++){
+    for(let y=1;y<this.height;y++)for(let x=1;x<W;x++){
       const i=y*W+x;
       let v=1;
       for(const k of [i,i-1,i-W,i-W-1]){
@@ -245,7 +266,7 @@ class Battle{
     this.nav();
     const cost=this.cost,seen=this.stamps,path=this.trace,code=++this.stamp,grid=this.terrainCosts;
     let start=-1,goal=-1,minS=1e3,minG=1e3;
-    for(let y=1;y<H;y++)for(let x=1;x<W;x++){
+    for(let y=1;y<this.height;y++)for(let x=1;x<W;x++){
       const i=y*W+x;if(grid[i]===255)continue;
       const ds=sq(t.x-x)+sq(t.y-y)+(grid[i]===7?1:0),dg=sq(g.x-x)+sq(g.y-y);
       if(ds<minS){minS=ds;start=i} if(dg<minG){minG=dg;goal=i}
@@ -275,7 +296,7 @@ class Battle{
       seen[i]=-code;const x=i%W,y=i/W|0,h=sq(gx-x)+sq(gy-y);
       if(h<closest){best=i;closest=h}if(!h)break;
       for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
-        if(!(a||b)||x+a<1||x+a>=W||y+b<1||y+b>=H)continue;
+        if(!(a||b)||x+a<1||x+a>=W||y+b<1||y+b>=this.height)continue;
         const j=i+a+b*W;if(seen[j]===-code||grid[j]===255)continue;
         if(a&&b&&(grid[i+a]===255||grid[i+b*W]===255))continue;
         const c=cost[i]+grid[j]*(a&&b?1.41:1);
@@ -332,9 +353,11 @@ class Battle{
       if(t!==backup)return null;
     }
     if(!threat){
-      // Patrol the vulnerable yellow flank. After a shovel, cover the centre.
+      // Cover both approaches to an armored base, or patrol the breakable flank.
       const offset=this.open?(a.outside?2:-2):-k*(a.outside?5.9:4.9);
-      const patrol={x:CX+offset,y:home.y+k*(a.outside?2.8:1.1)};
+      const patrol=this.armored&&!this.open
+        ?{x:CX+(a.outside?4:-4),y:home.y+k*4.25}
+        :{x:CX+offset,y:home.y+k*(a.outside?2.8:1.1)};
       if(dist(t,patrol)<.6)a.outside=!a.outside;
       return {goal:patrol};
     }
@@ -346,7 +369,7 @@ class Battle{
       goal={x:clip(threat.x+wing*1.3,CX-8,CX+8),y:home.y+k*4.25};
     }else if(this.open){
       const d=Math.max(1,dist(threat,home));
-      goal={x:CX+dx*3/d,y:clip(home.y+k*dy*3/d,1,H-1)};
+      goal={x:CX+dx*3/d,y:clip(home.y+k*dy*3/d,1,this.height-1)};
     }else if(Math.abs(dx)>3.2||dy<3){
       goal={x:CX+wing*4.9,y:home.y+k*clip(dy*.65,-.45,3.45)};
     }else{
@@ -373,7 +396,7 @@ class Battle{
     const box=nearest(this.boxes),item=nearest(this.loot.filter(o=>o.type!=='heal'||t.hp<t.max));
     const inLane=front<7.6&&this.line(t,base,false,true);
     const canSiege=this.open||t.gun==='ap'||inLane;
-    const canFlank=!canSiege&&t.slot!==2&&k*(t.x-CX)>2.5&&front<15;
+    const canFlank=!this.armored&&!canSiege&&t.slot!==2&&k*(t.x-CX)>2.5&&front<15;
     // Keep a destination for several seconds. Stay in the current lane until
     // cover breaks, an item becomes accessible, or the patrol reaches a turn.
     if(!order&&(a.roam<=0||!a.goal||dist(t,a.goal)<1.05||a.blocked>1.05)){
@@ -387,7 +410,7 @@ class Battle{
       const urgency=this.open ? (behind ? .28 : .18) : canSiege ? .115 : behind ? .105 : .05;
       a.rush=(canSiege||canFlank)&&r()<urgency*(.23+q*.52);
       a.side=a.rush&&!canSiege;
-      a.goal={x:clip(CX+lane,2,W-2),y:CY+k*(r()*8.2-(t.slot===2?6:2.2))};
+      a.goal={x:clip(CX+lane,2,W-2),y:this.cy+k*(r()*8.2-(t.slot===2?6:2.2))};
       if(r()<.25){a.hold=.19+r()*.16;a.v=0}
     }
     let goal=order?order.goal:a.goal;
@@ -456,7 +479,7 @@ class Battle{
     if(t.ammo&&a.wait<=0){
       for(let r=.5;r<2.8;r+=.22){
         const x=t.x+Math.cos(a.yaw)*r,y=t.y+Math.sin(a.yaw)*r;
-        if(!inside(x,y))break;
+        if(!inside(x,y,this.height))break;
         const c=this.map[index(x,y)];
         if(c==='b'||((c==='f'||(hard(c)&&t.gun==='ap'))&&dist(t,home)>6)||this.boxes.some(b=>dist({x,y},b)<.75)){
           t.angle=a.yaw;this.fire(t,t.angle);a.wait=.34;return;
@@ -535,7 +558,7 @@ class Battle{
     }
   }
   contact(b){
-    if(!inside(b.x,b.y))return true;
+    if(!inside(b.x,b.y,this.height))return true;
     const t=b.t,cell=index(b.x,b.y);
     let i=cell,c=this.map[i];
     // An earlier long shot can leave a one-cell slit that fits the shell but
@@ -550,7 +573,7 @@ class Battle{
       }
     }
     if(brick(c)||hard(c)){
-      if(c==='f'||c==='h')this.alarm(this.bases[b.y<CY?1:0],t,b);
+      if(c==='f'||c==='h')this.alarm(this.bases[b.y<this.cy?1:0],t,b);
       if(brick(c)||b.ap){
         this.map[i]='.';this.change++;t.bricks++;
         this.emit('debris',{...mid(i),brick:brick(c),gold:c==='f'});
@@ -599,10 +622,10 @@ class Battle{
     return false;
   }
   drop(round){
-    const centers=[[6,23],[11,18],[18,11],[23,6]];
+    const left=[6,10,W-10,W-6][round];
     for(let j=0;j<2;j++)for(let z=0;z<70;z++){
-      const x=clip(centers[round][j]+Math.floor(this.rand()*9-4),2,W-3)+.5;
-      const y=CY+(j?1:-1)*(1+Math.floor(this.rand()*5));
+      const x=clip((j?W-left:left)+Math.floor(this.rand()*8-4),2,W-3)+.5;
+      const y=this.cy+(j?1:-1)*(1+Math.floor(this.rand()*5));
       const type=(j===round%2&&(round>0||this.l===4))?'jump':['ap','spread','ap','repair','spread'][Math.floor(this.rand()*5)];
       if(!this.clear(x,y)||this.drops.some(d=>dist(d,{x,y})<4)||this.boxes.some(d=>dist(d,{x,y})<2.8))continue;
       this.drops.push({x,y,wait:2.25,hp:4,hit:0,type});break;
@@ -708,4 +731,4 @@ class Battle{
     }
   }
 }
-if(typeof module!=='undefined')module.exports={Battle,STAGES,makeMap,W,H,DT,R,KIT,TUNE,DIFFICULTIES,GARAGE,loadout,experience,cameraScale,profile,recordResult};
+if(typeof module!=='undefined')module.exports={Battle,STAGES,makeMap,MAP_VERSION,W,H:ARENAS[0].height,DT,R,KIT,TUNE,DIFFICULTIES,GARAGE,loadout,experience,cameraScale,profile,recordResult};

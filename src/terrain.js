@@ -1,8 +1,9 @@
 function groundArt(l,map){
+  const H=map.length/W;
   const e=edge*T,worldW=W*T,worldH=H*T,n=randomStream(68574+l*157);
   const sand=l===5?['#a8b9bb','#abbfbf','#90a9b1','#c5d2ce','#7f96a8']:l===3?['#e3a061','#eaa969','#ce894f','#f5c286','#b7683e']:['#eac07b','#edc681','#d9ae6c','#ffe09c','#c89158'];
   const turf=l===3?['#db872d','#eda839','#ffda69','#b15c2f']:l===5?['#54ab7d','#73c189','#b4db8c','#39846a']:['#84c743','#9fd74e','#d1ec69','#4d9e42'];
-  const moat=(x,y)=>!inside(x,y)||map[index(x,y)]==='~';
+  const moat=(x,y)=>!inside(x,y,H)||map[index(x,y)]==='~';
   return tile(worldW+e*2,worldH+e*2,({r,cut,oval,pixels,poly},ctx)=>{
     ctx.translate(e,e);
     r(-e,-e,worldW+e*2,worldH+e*2,l===5?'#2879a4':'#189fc9');
@@ -40,7 +41,7 @@ function groundArt(l,map){
     r(0,0,worldW,worldH,sand[0]);
     const grass=(x,y)=>Math.min(x,y,W-x,H-y)<.48||
       (Math.sin(x*.68+Math.sin(y*.84)*.8+l)+Math.cos(y*.91+Math.sin(x*.56))+Math.cos(x*.46+y*.4+l)*.64+
-      (Math.abs(x-CX)>10?.9:0)+(inside(x,y)&&map[index(x,y)]==='g'?2:0))>1.45;
+      (Math.abs(x-CX)>10?.9:0)+(inside(x,y,H)&&map[index(x,y)]==='g'?2:0))>1.45;
     for(let y=0;y<worldH;y+=4)for(let x=0;x<worldW;x+=4){
       if(grass(x/T,y/T)){
         const a=n()>.08?turf[1]:turf[0];r(x,y,4,4,a);
@@ -91,7 +92,7 @@ function groundArt(l,map){
   })
 }
 function mapArt(b){
-  const c=canvas(W*3,H*3),ctx=c.getContext('2d'),{r}=brush(ctx);
+  const c=canvas(W*3,b.height*3),ctx=c.getContext('2d'),{r}=brush(ctx);
   const colors={'~':'#08b7db',s:'#6f8097',b:'#d96737',f:'#ffdf77',h:'#586784',g:'#41994a','>':'#20bebc','.':'#edc582'};
   for(let i=0;i<b.map.length;i++)r(i%W*3,Math.floor(i/W)*3,3,3,colors[b.map[i]]);
   for(const base of b.bases){r(base.x*3-4,base.y*3-4,8,8,outline);r(base.x*3-3,base.y*3-3,6,6,base.team?'#f33c3e':'#006bff')}

@@ -66,10 +66,11 @@ test('difficulty follows each mode through selections and rematches', () => {
   action('再来'); assert.equal(current(), 'easy');
 });
 
-test('mobile steering responds early, reverses after a long swipe and releases independently of fire', () => {
+test('the mobile pad stays fixed, reverses across its centre and releases independently of fire', () => {
   const { click, get, context } = menu();
   const read = expr => runInNewContext(expr, context);
   let measures = 0;
+  get('stick').clientWidth=112;get('knob').offsetWidth=72;
   get('stick').getBoundingClientRect = () => {
     measures++;
     return { left: 10, top: 170, width: 120, height: 120 };
@@ -80,19 +81,26 @@ test('mobile steering responds early, reverses after a long swipe and releases i
   click('start'); read('count=0');
   const down = context.view.listeners.pointerdown;
   const move = x => context.events.pointermove(touch(1,x));
+  down(touch(1,238));move(70);
+  assert.equal(read('joy.id'),null,'a swipe starting outside the pad is ignored');
   down(touch(1,70)); move(71);
   assert.equal(read('joy.dx'), 0);
   move(82); const standard = read('joy.dx');
   assert.ok(standard > .6 && standard < 1);
   move(220); assert.equal(read('joy.dx'), 1);
-  move(181); assert.ok(read('joy.dx') < -.65);
-  assert.equal(measures, 1, 'no repeated layout reads during a drag');
+  assert.equal(get('knob').style.transform,'translate3d(20px,0px,0)');
+  move(181); assert.equal(read('joy.dx'),1);
+  assert.equal(get('stick').style.transform,undefined);
+  move(70);assert.equal(read('joy.dx'),0);
+  move(55);assert.ok(read('joy.dx')<-.65);
+  assert.equal(measures, 2, 'no repeated layout reads during a drag');
   down(touch(2,560));
   read('updateInput()');
   assert.ok(read('input.x < 0 && input.shoot'));
   context.events.pointerup(touch(2,560));
   assert.ok(read('joy.dx < 0'));
-  context.events.lostpointercapture(touch(1,181));
+  context.events.lostpointercapture(touch(1,55));
+  assert.equal(get('knob').style.transform,'');
   assert.equal(read('joy.dx'), 0);
   click('pause'); get('sensitivity').children[2].onclick();
   click('back'); down(touch(1,70)); move(82);
@@ -185,7 +193,7 @@ test('late online frames do not pull a stopped tank back before its inputs are a
     held.clear();roomPlay.advance();
   `);
   const y = read('match.hero.y');
-  assert.ok(y < 30.2);
+  assert.ok(y < r.game.bases[0].y-1.3);
   read('roomPlay.apply(firstFrame);roomPlay.advance()');
   assert.ok(Math.abs(read('match.hero.y') - y) < .001);
   r.command(peer,context.commands[0]);

@@ -81,7 +81,7 @@ class Friends{
       clearTimeout(this.timeout);
       this.timeout=setTimeout(interrupted,11000);
       this.lastSeen=performance.now();
-      this.send(this.id?{type:'join',room:this.id,name:this.name,pass:this.pass}:{type:'create',name:this.name});
+      this.send({type:this.id?'join':'create',room:this.id,name:this.name,pass:this.pass,mapVersion:MAP_VERSION});
       const ping=()=>{
         const at=performance.now();
         if(at-this.lastSeen>10000){ws.close();return}
@@ -106,6 +106,9 @@ class Friends{
         history.replaceState(null,'',doorUrl(this.id));
         if(match){this.resetPrediction();toast('已恢复连接')}
       }else if(data.type==='lobby'){
+        if(data.mapVersion!==MAP_VERSION){
+          this.disconnect();this.enter('地图版本有变化，请刷新页面后重新建房。');return;
+        }
         const ended=this.state?.running&&!data.running;
         this.state=data;
         if(data.running){
@@ -132,7 +135,7 @@ class Friends{
     };
     const select=(id,value,labels)=>'<select id="'+id+'" '+(host?'':'disabled')+'>'+
       Object.entries(labels).map(([k,n])=>'<option value="'+k+'" '+(String(value)===k?'selected':'')+'>'+n+'</option>').join('')+'</select>';
-    const settings='<div class="roomPrefs"><label>地图 '+select('roomMap',s.level,STAGES.map(x=>x[0]))+
+    const settings='<div class="roomPrefs"><label>地图 '+select('roomMap',s.level,STAGES.map(([name],i)=>name+' '+fieldSize(i)))+
       '</label><label>电脑 '+select('roomBots',s.difficulty,Object.fromEntries(Object.entries(DIFFICULTIES).map(([k,v])=>[k,v.name])))+'</label></div>';
     const playing=s.members.filter(m=>m.connected).length;
     const actions=[['退出',home,'blue'],['复制邀请链接',()=>this.copy(),'blue']];

@@ -1,6 +1,6 @@
 // Authoritative simulation. A transport supplies send(message) and owns one seat.
 const {randomBytes} = require('node:crypto');
-const {Battle, STAGES, DIFFICULTIES, makeMap} = require('./battle');
+const {Battle, STAGES, DIFFICULTIES, makeMap, MAP_VERSION} = require('./battle');
 const token=()=>randomBytes(16).toString('base64url');
 const validId=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{22}$/.test(s);
 const short=n=>Math.round(n*1000)/1000;
@@ -15,7 +15,7 @@ class Room{
     this.emptyAt=0;this.lastActivity=Date.now();this.rev=0;
   }
   lobby(){
-    return {type:'lobby',room:this.id,rev:this.rev,round:this.round,host:this.host?.seat,level:this.level,
+    return {type:'lobby',mapVersion:MAP_VERSION,room:this.id,rev:this.rev,round:this.round,host:this.host?.seat,level:this.level,
       difficulty:this.difficulty,running:!!this.game,summary:this.summary,
       members:this.members.map(m=>({seat:m.seat,name:m.name,connected:!!m.peer}))};
   }
