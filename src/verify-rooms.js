@@ -72,6 +72,31 @@ test('batched taps, stop, and cancel keep the same speed and cadence for both te
     assert.equal(t.ammo,2);
   }
 });
+test('room shots keep per-press heading and assist through batched turns, with identical flight for both viewers',()=>{
+  const r=new Room(),a=player(r,'蓝'),b=player(r,'红');
+  r.start();r.started=Date.now();
+  const g=r.game,p=g.hero,enemy=g.tanks[3];
+  g.map.fill('.');p.x=8;p.y=15;enemy.x=14;enemy.y=16;
+  const input=msg=>r.command(a,{type:'input',round:1,...msg});
+  input({fire:true,x:1,shotAngle:0,assist:true});
+  input({fire:true,x:1,shotAngle:0,assist:false});
+  input({y:-1,assist:true});
+  r.tick(r.started+17);
+  const first=g.shots[0];
+  assert.equal(first.dir,Math.atan2(1,6));assert.equal(p.angle,-Math.PI/2);
+  const frame=peer=>peer.received.filter(m=>m.type==='frame').at(-1);
+  const f=frame(a);
+  assert.deepEqual(f.shots,frame(b).shots);
+  assert.deepEqual(f.events.find(([k])=>k==='shot'),['shot',0,f.shots[0][2]]);
+  assert.ok(Math.abs(f.shots[0][5]-first.life)<.001);
+  r.tick(r.started+151);
+  assert.equal(g.shots.length,2);assert.equal(g.shots[1].dir,0);
+  assert.equal(p.angle,-Math.PI/2);assert.equal(p.fireDir,0);
+  assert.equal(first.dir,Math.atan2(1,6));
+  assert.ok(Math.abs(p.y-(15-4.2*9/60))<1e-8);
+  assert.deepEqual(frame(a).shots,frame(b).shots);
+});
+
 test('replacing a connection cannot vacate a reclaimed seat, and abandoned seats expire',()=>{
   const r=new Room(),a=player(r,'灰鲸'),b=player(r,'白鸥');
   const key=a.member.pass,back=player(r,'灰鲸',key);

@@ -79,7 +79,8 @@ function onEvent(e,o){
   switch(e){
     case 'shot':{
       if(here)sound(o.player?'shot':'pop');
-      const m={x:o.x+Math.cos(o.angle)*.98,y:o.y+Math.sin(o.angle)*.98};
+      const dir=o.fireDir??o.angle;
+      const m={x:o.x+Math.cos(dir)*.98,y:o.y+Math.sin(dir)*.98};
       fx(m,['#fff28b','white','#ff8f23'],6,2,.13,.22,2);break;
     }
     case 'hit':
@@ -128,11 +129,12 @@ function pip(x,y,w,h,hp,max,col){
   }
 }
 function cone(p){
-  const a=input.aim??p.angle,x=p.drawX*T,y=p.drawY*T,r=TUNE.reach*T;
-  const gradient=g.createRadialGradient(x,y,0,x,y,r);gradient.addColorStop(0,'#fffbea22');gradient.addColorStop(1,'#ffed76a8');
-  g.beginPath();g.moveTo(x,y);g.arc(x,y,r,a-.195,a+.195);g.closePath();g.fillStyle=gradient;g.fill();
-  g.lineWidth=2;g.strokeStyle='#995e184a';g.stroke();g.strokeStyle='#fffbb0';g.lineWidth=1;g.stroke();
-  for(let z=31;z<r;z+=11)circle(x+Math.cos(a)*z,y+Math.sin(a)*z,1.05,'#fffacf');
+  const a=input.aim??p.angle,x=p.drawX*T,y=p.drawY*T,r=TUNE.reach*T,h=TUNE.halfCone;
+  const gradient=g.createRadialGradient(x,y,0,x,y,r);gradient.addColorStop(0,'#fffbea12');gradient.addColorStop(1,'#ffed7652');
+  g.beginPath();g.moveTo(x,y);g.arc(x,y,r,a-h,a+h);g.closePath();g.fillStyle=gradient;g.fill();
+  g.lineWidth=2;g.strokeStyle='#995e184a';g.stroke();g.strokeStyle='#ffef93d9';g.lineWidth=1.6;g.stroke();
+  g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);
+  g.strokeStyle='#fff4b266';g.lineWidth=1;g.stroke();
 }
 function drawTank(t){
   const x=t.drawX*T,y=t.drawY*T,z=t.fly?Math.sin(t.fly.p*Math.PI):0,me=t.player;
@@ -146,7 +148,10 @@ function drawTank(t){
   if(faded)g.globalAlpha=!match.visible(t,match.hero.team) ? .13 : .43;
   g.drawImage(spr,-24,-29);
   if(t.hit>.065){g.globalAlpha=.65;bevel(-17,-17,34,34,6,'#fff1c4')}
-  if(t.fire>.064)poly([0,-41,2,-34,8,-34,4,-29,12,-25,3,-24,0,-19,-6,-24,-11,-29,-5,-30,-6,-36,-2,-33],'#ffff9c');
+  if(t.fire>.064){
+    g.rotate((t.fireDir??t.angle)-t.drawFace);
+    poly([0,-41,2,-34,8,-34,4,-29,12,-25,3,-24,0,-19,-6,-24,-11,-29,-5,-30,-6,-36,-2,-33],'#ffff9c');
+  }
   g.restore();
   if(t.protect>0){circle(x,y,23,'#bafdff33');circle(x,y,23+Math.sin(match.elapsed*.22)*2,'#ecffff',1.5)}
 }

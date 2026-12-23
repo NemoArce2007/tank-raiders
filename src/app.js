@@ -8,7 +8,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(cfg));keep=true}catc
 let roomPlay=null;
 let phase='home',match=null,scene='',count=0,stage=cfg.classic.level,frameDelta=0,bonus=0,lastFrame=0,acc=0,pending=null;
 const fieldSize=level=>W+' × '+ARENAS[level].height+' 格';
-const held=new Set(),input={x:0,y:0,aim:null,shoot:false,leap:false,taps:0},joy={id:null,cx:0,cy:0,dx:0,dy:0},fingers=new Set();
+const held=new Set(),input={x:0,y:0,aim:null,shoot:false,leap:false,taps:[]},joy={id:null,cx:0,cy:0,dx:0,dy:0},fingers=new Set();
 let mouse=null,touch=matchMedia('(pointer:coarse)').matches||innerHeight>innerWidth;
 const setTouch=v=>{touch=v;document.body.classList.toggle('touch',v)};
 function show(id,on){$(id).hidden=!on}
@@ -87,7 +87,7 @@ async function toggleFull(){
   catch{toast('浏览器暂不支持全屏')}
 }
 function reset(){
-  held.clear();fingers.clear();input.taps=0;mouse=null;joy.id=null;joy.dx=joy.dy=0;
+  held.clear();fingers.clear();input.taps.length=0;mouse=null;joy.id=null;joy.dx=joy.dy=0;
   $('knob').style.transform='';$('fire').classList.remove('pressed');
   Object.assign(input,{x:0,y:0,aim:null,shoot:false,leap:false});
 }
@@ -236,6 +236,7 @@ function help(tab=0){
   let desc;
   if(tab===0)desc=rule('电脑','WASD 或方向键移动并转向，松开后保持朝向。也能按住鼠标右键，朝指针方向行驶。')+
     rule('开火','按 J 或空格朝车头发射。也能用鼠标左键点射目标。每次消耗一发，最多储存四发，逐颗自动装填。')+
+    rule('瞄准','敌车中心进入金色扇形且前方无遮挡时，开火会自动微调角度。边走边点射，每发记住按下时的方向。炮弹出膛后直飞，鼠标点射按指针方向发射。')+
     rule('手机','按住左下角固定摇杆，轻推慢走，回到中心停车，划过中心掉头。右手可同时点按炮弹开火。可在下方或对局菜单调整灵敏度。')+
     rule('难度','开局前可选简单、普通或困难。难度越高，敌人反应越快、瞄得越准，回防也越早。')+
     rule('突击','拾取闪电道具后才会出现突击键。按 K、Shift 或点闪电发动突击。')+
@@ -246,7 +247,7 @@ function help(tab=0){
     rule('计分','时间到时比较击毁数，同分时首杀方胜。双方都没有击毁记录则平局。战车被毁后 5 秒复活。')+
     rule('地形','砖墙打碎后可能掉落道具。钢板需要穿甲弹。躲进草丛可隐蔽，近身或开火会暴露。加速带可短暂提速。')+
     rule('空投','剩余 100、70、40、20 秒时小心红圈。空投能砸毁坦克，打掉箱子四格耐久，再开车拾取道具。')+
-    rule('基地','第 1、5 关基地全钢护墙。其余关卡红方左侧、蓝方右侧有黄砖，普通弹可击碎。穿甲弹能逐块拆钢板，打开缺口后即可攻击基地。')+
+    rule('基地','第 1、5 关基地全钢护墙。其余关卡红方左侧、蓝方右侧有黄砖，普通弹可击碎。穿甲弹能逐层拆钢板，打在接缝处可同时打掉相邻两块。打开缺口即可进攻。')+
     rule('守卫','有电脑守卫时，它会在钢墙前方或黄砖一侧巡逻。先解决守卫，或借草丛和伪装绕行。')+
     rule('铲子','捡到绿色铲子会同时拆掉双方基地的护墙。倒计时不会拆墙，装填速度全程不变。')+
     rule('星级','获胜得一星。获胜时摧毁基地、完成本关挑战各加一星。重复挑战可以补星。');
@@ -302,11 +303,15 @@ function updateInput(){
     const dx=mouse.x-(vw/2+(match.hero.x-cam.x)*scale),dy=mouse.y-(vh/2+(match.hero.y-cam.y)*scale);
     const d=Math.max(len(dx,dy),scale);input.x=dx/d;input.y=dy/d;
   }
-  if(mouse&&(fingers.size||input.taps)&&mouse.fire)input.aim=mouseDir(mouse);
-  else if(!input.taps)input.aim=null;
+  input.aim=mouse?.fire&&fingers.size?mouseDir(mouse):null;
   input.assist=cfg.assist&&input.aim==null;
-  input.repeat=!input.taps&&cfg.auto;
-  input.shoot=(input.taps>0||cfg.auto&&(held.has('Space')||held.has('KeyJ')||fingers.size>0))&&match.hero.hp>0;
+  input.repeat=!input.taps.length&&cfg.auto;
+  input.shoot=(input.taps.length>0||cfg.auto&&(held.has('Space')||held.has('KeyJ')||fingers.size>0))&&match.hero.hp>0;
+}
+function queueShot(){
+  if(!match.hero.hp||match.hero.fly)return;
+  updateInput();
+  tapFire(input,match.hero.angle);
 }
 function mouseDir(q){return Math.atan2(q.y-vh/2-(match.hero.y-cam.y)*scale,q.x-vw/2-(match.hero.x-cam.x)*scale)}
 function syncStatus(){
@@ -319,7 +324,7 @@ function simulation(){
   if(count>0){
     const prev=Math.ceil(count);count-=DT;
     if(Math.ceil(count)!==prev&&prev<=3)sound(count<=0?'ready':'tick');
-    if(count<=0){count=0;announce('向上进攻 · 摧毁红方基地',cream,2.2);input.taps=0}
+    if(count<=0){count=0;announce('向上进攻 · 摧毁红方基地',cream,2.2);input.taps.length=0}
     return;
   }
   if(match.result){bonus+=DT;if(bonus>.65)end();return}
@@ -359,7 +364,7 @@ function drag(e){
   const ux=d?dx/d:0,uy=d?dy/d:0;
   const throttle=clip((d-joy.dead)/(r-joy.dead),0,1);
   // Blend out small sideways thumb errors near straight lanes. Preserve diagonals.
-  const axis=a=>a*clip((Math.abs(a)-.045)/.11,0,1);
+  const axis=a=>a*clip((Math.abs(a)-.032)/.075,0,1);
   const x=axis(ux),y=axis(uy),v=throttle*(1.35-.35*throttle)/(len(x,y)||1);
   joy.dx=v*x;joy.dy=v*y;
   const offset=d<=joy.dead?0:Math.min(d,joy.travel);
@@ -378,10 +383,9 @@ function point(e){
   if(target===view&&!pt){
     mouse={x:e.clientX,y:e.clientY,move:e.button===2||(mouse?.move&&e.buttons===3),fire:e.button===0};
     if(e.button===2)return;
-    input.aim=mouseDir(mouse)
   }
   if(count>0){skip();return}
-  fingers.add(e.pointerId);tapFire(input);$('fire').classList.add('pressed');
+  fingers.add(e.pointerId);queueShot();$('fire').classList.add('pressed');
 }
 for(const target of [view,$('fire'),$('jump')]){
   target.addEventListener('pointerdown',point);
@@ -391,16 +395,17 @@ window.addEventListener('pointermove',e=>{
   if(e.pointerId===joy.id)drag(e);
   if(e.pointerType==='mouse'&&mouse){
     mouse.x=e.clientX;mouse.y=e.clientY;mouse.move=!!(e.buttons&2);
-    if(!mouse.fire&&(e.buttons&1)&&mouse.move&&phase==='game'){tapFire(input);fingers.add(e.pointerId)}
+    const pressed=!mouse.fire&&(e.buttons&1)&&mouse.move&&phase==='game';
     if(mouse.fire&&!(e.buttons&1))fingers.delete(e.pointerId);
     mouse.fire=!!(e.buttons&1);
+    if(pressed){fingers.add(e.pointerId);queueShot()}
   }
 });
 function pointerEnd(e){
   if(e.pointerId===joy.id){
     joy.id=null;joy.dx=joy.dy=0;$('knob').style.transform=''
   }
-  if(e.pointerType==='mouse'&&mouse){mouse.move=false;if(!input.taps)mouse=null}
+  if(e.pointerType==='mouse')mouse=null;
   fingers.delete(e.pointerId);if(!fingers.size)$('fire').classList.remove('pressed')
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,pointerEnd);
@@ -423,7 +428,7 @@ window.addEventListener('keydown',e=>{
   held.add(k);enableAudio();
   if(k==='Space'||k==='KeyJ'){
     if(count>0){skip();return}
-    if(mouse)mouse.fire=false;input.aim=null;tapFire(input);
+    if(mouse)mouse.fire=false;queueShot();
   }
   if(k==='ShiftLeft'||k==='ShiftRight'||k==='KeyK'){
     if(match.hero.jump)input.leap=true;
