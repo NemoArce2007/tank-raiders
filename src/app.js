@@ -94,7 +94,28 @@ function hideDialog(){
 }
 function home(){
   reset();hideDialog();phase='home';match=null;field=null;loopStop();
-  show('arena',false);show('lobby',true);setLevel();settingIcons();
+  show('arena',false);show('lobby',true);setLevel();settingIcons();difficultyBar('classic','trainingDifficulty');
+}
+function switcher(id,labels,current,onChange){
+  const buttons=Object.entries(labels).map(([value,label])=>{
+    const b=document.createElement('button');
+    b.type='button';b.textContent=label;
+    b.setAttribute('aria-pressed',String(current)===value);
+    b.onclick=()=>{
+      for(const btn of buttons)btn.setAttribute('aria-pressed',btn===b);
+      onChange(value);save();
+    };
+    return b;
+  });
+  $(id).replaceChildren(...buttons);
+}
+const difficultyRow='<div class="preference"><b>人机难度</b><div id="matchDifficulty" class="switcher" role="group" aria-label="人机难度"></div></div>';
+function difficultyBar(mode,id='matchDifficulty'){
+  const labels=Object.fromEntries(Object.entries(DIFFICULTIES).map(([key,val])=>[key,val.name]));
+  switcher(id,labels,cfg[mode].difficulty,value=>{
+    cfg[mode].difficulty=value;
+    if(mode==='classic'&&id==='matchDifficulty')difficultyBar('classic','trainingDifficulty');
+  });
 }
 function setLevel(){
   stage=cfg.classic.level;
@@ -106,7 +127,7 @@ function start(l=cfg.classic.level,mode='classic'){
   reset();hideDialog();enableAudio();sound('start');
   cfg[mode].level=stage=l;save();phase='game';count=3.35;bonus=0;setTouch(touch||innerHeight>innerWidth);
   show('arena',true);show('lobby',false);show('jump',false);show('toast',false);$('live').textContent='准备出击';
-  match=new Battle(l,Date.now(),onEvent,{mode,vehicle:cfg.vehicle,xp:cfg.xp[cfg.vehicle]});size();initArt();acc=0;
+  match=new Battle(l,Date.now(),onEvent,{mode,difficulty:cfg[mode].difficulty,vehicle:cfg.vehicle,xp:cfg.xp[cfg.vehicle]});size();initArt();acc=0;
   loopStop();lastFrame=performance.now();requestId=requestAnimationFrame(frame)
 }
 function pause(){
@@ -134,15 +155,17 @@ function previousDialog(){
 function dialog(s,title,html,options=[]){
   scene=s;show('overlay',true);$('arena').inert=true;$('lobby').inert=true;
   $('heading').textContent=title;
-  $('content').innerHTML=html;$('content').scrollTop=0;
+  $('content').dataset.scene=s;$('content').innerHTML=html;$('content').scrollTop=0;
   $('actions').replaceChildren();
   for(const [txt,f,cls] of options){
     const b=document.createElement('button');b.textContent=txt;b.className=cls||'yellow';b.onclick=()=>f();$('actions').appendChild(b)
   }
 }
 const grade=(stars=[])=>'<span class="grade">'+[0,1,2].map(i=>'<svg class="'+(stars[i]?'gold':'')+'"><use href="#star"/></svg>').join('')+'</span>';
-const options=()=>'<div class="options">'+[['auto','长按连发'],['assist','辅助瞄准'],['radar','小地图'],['sound','音效']].map(([k,v])=>'<button class="setting '+(cfg[k]?'on':'')+'" aria-pressed="'+cfg[k]+'" data-setting="'+k+'">'+v+' '+(cfg[k]?'开':'关')+'</button>').join('')+'</div>';
+const options=()=>'<div class="preference"><b>摇杆灵敏度</b><div class="switcher" role="group" aria-label="摇杆灵敏度" id="sensitivity"></div></div>'+
+  '<div class="options">'+[['auto','长按连发'],['assist','辅助瞄准'],['radar','小地图'],['sound','音效']].map(([k,v])=>'<button class="setting '+(cfg[k]?'on':'')+'" aria-pressed="'+cfg[k]+'" data-setting="'+k+'">'+v+' '+(cfg[k]?'开':'关')+'</button>').join('')+'</div>';
 function bindOptions(){
+  switcher('sensitivity',['柔和','标准','灵敏'],cfg.sensitivity,value=>{cfg.sensitivity=Number(value)});
   for(const o of all('[data-setting]'))o.onclick=()=>{
     const k=o.dataset.setting;if(k==='sound')toggleAudio();else{cfg[k]=!cfg[k];save()}
     o.textContent=o.textContent.slice(0,-1)+(cfg[k]?'开':'关');o.setAttribute('aria-pressed',cfg[k]);o.classList.toggle('on',cfg[k])
@@ -163,8 +186,9 @@ function garage(){
     $('growth').textContent=(gun?'复活补充特殊弹，打完换回普通弹。':'每级增加一格耐久，最高十格。')+'获胜 +2 经验，其他结算 +1。';
   }
   const l=cfg.extended.level;
-  dialog('garage','扩展玩法 · 选车升级','<div id="vehicles"></div><div id="spec" aria-live="polite"></div><p id="growth" class="sub c"></p>',
+  dialog('garage','扩展玩法 · 选车升级',difficultyRow+'<div id="vehicles"></div><div id="spec" aria-live="polite"></div><p id="growth" class="sub c"></p>',
     [['选关 · '+STAGES[l][0],()=>levels('extended'),'blue'],['扩展出击',()=>start(l,'extended')]]);
+  difficultyBar('extended');
   GARAGE.forEach((spec,i)=>{
     if(!i)return;
     const el=document.createElement('button');el.className='stage car';
@@ -176,8 +200,9 @@ function garage(){
 }
 function levels(mode='classic'){
   const ext=mode==='extended',s=cfg[mode];
-  dialog('levels',ext?'扩展玩法 · '+chosen().name:'人机训练 · 选关','<div id="levels"></div><div id="tip"></div>',
+  dialog('levels',ext?'扩展玩法 · '+chosen().name:'人机训练 · 选关',difficultyRow+'<div id="levels"></div><div id="tip"></div>',
     [[ext?'返回选车':'返回营地',previousDialog,'blue'],[ext?'扩展出击':'人机训练',()=>start(s.level,mode)]]);
+  difficultyBar(mode);
   $('levels').dataset.mode=mode;
   const tip=()=>{$('tip').innerHTML='<p class="c">'+STAGES[s.level][1]+'</p><p class="c sub">三星目标　获胜 · 摧毁敌方基地 · '+STAGES[s.level][2]+'</p>'};
   STAGES.forEach(([name],i)=>{
@@ -206,7 +231,8 @@ function help(tab=0){
   let desc;
   if(tab===0)desc=rule('电脑','WASD 或方向键移动并转向，松开后保持朝向。也能按住鼠标右键，朝指针方向行驶。')+
     rule('开火','按 J 或空格朝车头发射。也能用鼠标左键点射目标。每次消耗一发，最多储存四发，逐颗自动装填。')+
-    rule('手机','左半屏拖动摇杆，右侧点按炮弹开火。横屏视野更宽。')+
+    rule('手机','左半屏拖动摇杆，右侧点按炮弹开火。轻推慢走，推远后往回划即可掉头。在下方或暂停菜单调整灵敏度。')+
+    rule('难度','开局前可选简单、普通或困难。难度越高，敌人反应越快、瞄得越准，回防也越早。')+
     rule('突击','拾取闪电道具后才会出现突击键。按 K、Shift 或点闪电发动突击。')+
     rule('模式','人机训练固定六格耐久、四发普通弹，电脑三格。选车与升级只在「扩展玩法」中生效。')+
     rule('快捷键','Esc 或 P 暂停，M 切换音效，F 切换全屏。开局按空格跳过倒数。')+options();
@@ -215,6 +241,7 @@ function help(tab=0){
     rule('地形','砖墙打碎后可能掉落道具。钢板需要穿甲弹。躲进草丛可隐蔽，近身或开火会暴露。加速带可短暂提速。')+
     rule('空投','剩余 100、70、40、20 秒时小心红圈。空投能砸毁坦克，打掉箱子四格耐久，再开车拾取道具。')+
     rule('基地','随时可攻。普通弹能打掉红方左侧或蓝方右侧的黄砖。穿甲弹可拆钢板，再从缺口射击基地。')+
+    rule('守卫','双方各留一辆车巡逻。逼近基地会引来拦截，先解决守卫，或借草丛和伪装绕行。')+
     rule('铲子','捡到绿色铲子会同时拆掉双方基地的护墙。倒计时不会拆墙，装填速度全程不变。')+
     rule('星级','获胜得一星。获胜时摧毁基地、完成本关挑战各加一星。重复挑战可以补星。');
   if(tab===2)desc=Object.entries(KIT).map(([k,[n,d]])=>'<div class="rule"><span id="badge'+k+'"></span><b>'+n+'</b><p>'+d+'</p></div>').join('')+'<p class="sub c">捡到的弹种持续到换弹种或阵亡。金箱内有雷霆突击。</p>';
@@ -228,11 +255,11 @@ function scores(){
     '<div class="team '+(k?'reds':'')+'"><h3>'+(k?'红方':'蓝方')+'<strong>'+match.score[k]+'</strong></h3><div><b>队员</b><b>击毁</b><b>阵亡</b></div>'+
     match.tanks.filter(t=>t.team===k).sort((a,b)=>b.kills-a.kills||a.deaths-b.deaths).map(t=>'<div class="'+(t.player?'mine':'')+'"><b>'+t.name+'</b><b>'+t.kills+'</b><b>'+t.deaths+'</b></div>').join('')+'</div>').join('')+'</div>';
 }
-function modeLabel(){return match.extended?'扩展 · '+match.kit.name+' Lv.'+match.kit.lv:'人机训练 · 120 秒'}
+function modeLabel(){return (match.extended?'扩展 · '+match.kit.name+' Lv.'+match.kit.lv:'人机训练 · 120 秒')+' · '+match.enemy.name}
 function showPause(){
   const d=match.demolition;
   const event=d?'<p class="c sub">剩 '+d.left+' 秒时，'+(d.team?'红方':'蓝方')+'「'+d.name+'」拾取绿色铲子，双方护墙已拆除。</p>':'';
-  dialog('pause','战斗暂停',scores()+'<p class="c">'+modeLabel()+'　·　第 '+pad(stage+1)+' 关　'+STAGES[stage][0]+'　·　'+STAGES[stage][2]+'</p>'+event+options(),
+  dialog('pause','战斗暂停',scores()+'<p class="c">'+modeLabel()+'<br>第 '+pad(stage+1)+' 关 '+STAGES[stage][0]+' · '+STAGES[stage][2]+'</p>'+event+options(),
     [['返回营地',home,'blue'],['作战手册',()=>help(),'blue'],['继续战斗',resume]]);
   bindOptions()
 }
@@ -254,7 +281,7 @@ function end(){
   if(won&&stage<5)buttons.push(['下一关',()=>start(stage+1,mode)]);
   if(won&&stage===5)buttons.push(['选择关卡',()=>{home();levels(mode)}]);
   dialog('end',won?'战斗胜利':r.win<0?'平局':'战斗失利',
-    '<p class="c" style="margin:0 0 1em">'+(match.extended?'扩展玩法':'人机训练')+'　·　'+(r.why==='基地被摧毁'?(won?'红方':'蓝方'):'')+r.why+'　·　用时 '+Math.ceil(match.elapsed/60)+' 秒</p>'+scores()+
+    '<p class="c" style="margin:0 0 1em">'+(match.extended?'扩展玩法':'人机训练')+' · '+match.enemy.name+'　·　'+(r.why==='基地被摧毁'?(won?'红方':'蓝方'):'')+r.why+'　·　用时 '+Math.ceil(match.elapsed/60)+' 秒</p>'+scores()+
     '<p class="c">个人最高连击 '+t.best+'　·　拾取道具 '+t.items+'　·　击碎墙体 '+t.bricks+'</p>'+reward+
     '<div class="honor">'+[...GOALS,STAGES[stage][2]].map((s,i)=>'<span class="'+(r.stars[i]?'won':'')+'">'+s+'</span>').join('')+'</div>',buttons);
 }
@@ -288,6 +315,7 @@ function simulation(){
   }
   if(match.result){bonus+=DT;if(bonus>.65)end();return}
   updateInput();
+  rememberPoses();
   match.step(input);
   if(input.shoot&&(match.hero.fire>.12||!match.hero.ammo))buffer=0;
   input.leap=false;
@@ -305,11 +333,26 @@ function skip(){
   if(count<=0)return;
   count=.01;cam.x=match.hero.x;cam.y=match.hero.y;
 }
+function startStick(e){
+  // Measure once. On long swipes the origin follows the thumb so reversing
+  // direction doesn't require a trip back to the original press.
+  const box=$('stick').getBoundingClientRect();
+  joy.id=e.pointerId;
+  joy.cx=box.left+box.width/2;joy.cy=box.top+box.height/2;
+  const floating=len(e.clientX-joy.cx,e.clientY-joy.cy)>box.width*.55;
+  joy.x=floating?e.clientX:joy.cx;joy.y=floating?e.clientY:joy.cy;
+  joy.range=clip(box.width*.235,16,26)*[1.35,1,.74][cfg.sensitivity];
+  drag(e);
+}
 function drag(e){
-  const {x,y,width}= $('stick').getBoundingClientRect();
-  const dx=e.clientX-(x+width/2),dy=e.clientY-(y+width/2),r=width*.38,d=len(dx,dy),scale=Math.max(d,r);
-  joy.dx=d>r*.1?dx/scale:0;joy.dy=d>r*.1?dy/scale:0;
-  $('knob').style.transform='translate('+joy.dx*r+'px,'+joy.dy*r+'px)'
+  const dx=e.clientX-joy.x,dy=e.clientY-joy.y,d=len(dx,dy),r=joy.range;
+  const ux=d?dx/d:0,uy=d?dy/d:0,travel=Math.min(d,r);
+  if(d>r){joy.x=e.clientX-ux*r;joy.y=e.clientY-uy*r}
+  // Suppress tiny tremors, preserve fine steering and reach full speed early.
+  const v=1-sq(1-clip((travel-2)/(r-2),0,1));
+  joy.dx=v*ux;joy.dy=v*uy;
+  $('stick').style.transform='translate3d('+(joy.x-joy.cx)+'px,'+(joy.y-joy.cy)+'px,0)';
+  $('knob').style.transform='translate3d('+ux*travel+'px,'+uy*travel+'px,0)';
 }
 function point(e){
   if(phase!=='game'||match.result)return;e.preventDefault();enableAudio();
@@ -317,12 +360,9 @@ function point(e){
   if(pt&&!touch)setTouch(true);
   target.setPointerCapture?.(e.pointerId);
   if(target.id==='jump'){input.leap=true;return}
-  if(target===view&&pt&&e.clientX<vw*.56&&joy.id===null){
-    joy.id=e.pointerId;const box=$('stick').getBoundingClientRect();
-    if(len(e.clientX-box.left-box.width/2,e.clientY-box.top-box.height/2)>box.width*.69){
-      $('stick').style.left=e.clientX-box.width/2+'px';$('stick').style.top=e.clientY-box.height/2+'px';
-    }
-    drag(e);return;
+  if(target===view&&pt&&e.clientX<vw*.56){
+    if(joy.id===null)startStick(e);
+    return;
   }
   if(target===view&&!pt){
     mouse={x:e.clientX,y:e.clientY,move:e.button===2||(mouse?.move&&e.buttons===3),fire:e.button===0};
@@ -352,7 +392,7 @@ function pointerEnd(e){
   if(e.pointerType==='mouse'&&mouse){mouse.move=false;if(!buffer)mouse=null}
   fingers.delete(e.pointerId);if(!fingers.size)$('fire').classList.remove('pressed')
 }
-for(const event of ['pointerup','pointercancel'])window.addEventListener(event,pointerEnd);
+for(const event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,pointerEnd);
 window.addEventListener('keydown',e=>{
   if(e.altKey||e.metaKey||e.ctrlKey)return;
   const k=e.code;
@@ -381,7 +421,10 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>held.delete(e.code));
 window.addEventListener('blur',()=>{reset();pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
-window.addEventListener('resize',()=>{size();if(phase==='pause')drawField()});
+window.addEventListener('resize',()=>{
+  if(joy.id!==null)pointerEnd({pointerId:joy.id});
+  size();if(phase==='pause')drawField()
+});
 document.addEventListener('click',e=>{if(e.target.closest('button:not(.round):not(.audio)')){enableAudio();sound('click')}},true);
 for(const b of all('.audio'))b.onclick=toggleAudio;
 for(const b of all('.full'))b.onclick=toggleFull;
