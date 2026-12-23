@@ -4,18 +4,22 @@ const {r:rect,poly,cut:bevel}=brush(g);
 let particles=[],tags=[],tracks=[],wrecks=[],pulse=0,shake=0,chat=[],alert=null,streak=null,enemyFlare=0;
 const font='"Noto Sans SC","Microsoft YaHei","PingFang SC",sans-serif';
 function size(){
-  vw=innerWidth;vh=innerHeight;dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(3400000/(vw*vh)));
+  const density=Math.min(devicePixelRatio||1,2,Math.sqrt(3400000/(innerWidth*innerHeight)));
+  // Reassigning canvas.width clears the whole battlefield, even at the same size.
+  if(vw===innerWidth&&vh===innerHeight&&dpr===density)return false;
+  vw=innerWidth;vh=innerHeight;dpr=density;
   view.width=vw*dpr;view.height=vh*dpr;g.imageSmoothingEnabled=false;
   scale=cameraScale(vw,vh);unit=clip(Math.min(vw/1120,vh/700),.69,1.42);
   document.documentElement.style.setProperty('--u',unit+'px');
+  return true;
 }
 function initArt(){
   prepareSprites(match.l);field=groundArt(match.l,match.map);revision=-1;
   particles=[];tags=[];tracks=[];wrecks=[];pulse=0;shake=0;chat=[];alert=null;streak=null;enemyFlare=0;
   cam={x:CX,y:4};
 }
-// Keep the fixed 60 Hz battle clock. Draw between its two most recent poses
-// so high-refresh displays don't repeat whole tank and camera positions.
+// Interpolate remote vehicles. For the driver, show this tick immediately
+// and fill only the fraction since it, never projecting through terrain.
 function rememberPoses(){
   for(const t of match.tanks){
     t.prevX=t.hp?t.x:null;t.prevY=t.y;t.prevFace=t.face;
@@ -26,7 +30,13 @@ function interpolatePoses(tanks,alpha){
     const f=t.prevX==null?1:alpha; // no interpolation across a respawn
     t.drawX=f===1?t.x:t.prevX+(t.x-t.prevX)*f;
     t.drawY=f===1?t.y:t.prevY+(t.y-t.prevY)*f;
-    t.drawFace=f===1?t.face:t.prevFace+(t.face-t.prevFace)*f;
+    t.drawFace=f===1?t.face:t.prevFace+delta(t.prevFace,t.face)*f;
+    if(!t.player||f===1||!t.hp||t.fly)continue;
+    t.drawX=t.x;t.drawY=t.y;t.drawFace=t.face;
+    const dx=t.x-t.prevX,dy=t.y-t.prevY;
+    if(dx*input.x+dy*input.y<=0||len(dx,dy)>.13)continue;
+    const x=t.x+dx*f,y=t.y+dy*f;
+    if(match.clear(x,y)){t.drawX=x;t.drawY=y}
   }
 }
 function textAt(str,x,y,px,col='white',outlineW=3,align='center',family=font){
@@ -70,7 +80,7 @@ function onEvent(e,o){
     case 'shot':{
       if(here)sound(o.player?'shot':'pop');
       const m={x:o.x+Math.cos(o.angle)*.98,y:o.y+Math.sin(o.angle)*.98};
-      fx(m,['#fff28b','white','#ff8f23'],6,2,.13,.22,2);if(o.player)shake=1.4;break;
+      fx(m,['#fff28b','white','#ff8f23'],6,2,.13,.22,2);break;
     }
     case 'hit':
       if(o.o.player){shake=5;pulse=.6;sound('hurt')}
@@ -160,15 +170,18 @@ function drawField(){
   interpolatePoses(m.tanks,alpha);
   let tx=p.drawX,ty=p.drawY;
   if(count>0){
-    const t=clip((3.25-count)/1.52,0,1),a=t*t*(3-2*t);
+    // Pan down the centre lane first, then settle over the local spawn.
+    const ease=t=>t*t*(3-2*t);
+    const vertical=ease(clip((3.15-count)/1.34,0,1));
+    const horizontal=ease(clip((1.81-count)/1.05,0,1));
     const target=m.bases[1-p.team].y;
-    tx=CX+(p.x-CX)*a;ty=target+a*(p.y-target);
+    tx=CX+(p.x-CX)*horizontal;ty=target+vertical*(p.y-target);
   }
   if(phase!=='pause'){cam.x=tx;cam.y=ty}
   g.setTransform(dpr,0,0,dpr,0,0);g.imageSmoothingEnabled=false;
   const s=scale/T;
-  const snap=n=>Math.round((n+(shake>.35?(Math.random()-.5)*shake:0))*dpr)/dpr;
-  g.save();g.translate(snap(vw/2-cam.x*scale),snap(vh/2-cam.y*scale));g.scale(s,s);
+  const impact=()=>shake>.35?(Math.random()-.5)*shake:0;
+  g.save();g.translate(vw/2-cam.x*scale+impact(),vh/2-cam.y*scale+impact());g.scale(s,s);
   const x0=Math.floor(cam.x-vx-2),x1=Math.ceil(cam.x+vx+2),y0=Math.floor(cam.y-vy-2),y1=Math.ceil(cam.y+vy+2);
   const offscreen=t=>t.x<x0||t.x>x1||t.y<y0||t.y>y1;
   g.drawImage(field,-edge*T,-edge*T);

@@ -60,7 +60,7 @@ function attach(server,cache=null){
       }
       hello=true;
       const reject=reason=>peer.send({type:'denied',reason});
-      if(msg.mapVersion!==MAP_VERSION)return reject('地图已更新，请刷新页面后重试。');
+      if(msg.mapVersion!==MAP_VERSION)return reject('对战版本已更新，请刷新页面后重试。');
       if(msg.type==='create'){
         if(!cleanName(msg.name))return reject('请填写有效昵称。');
         if(rooms.size>=100)return reject('房间较多，请稍后再试。');
