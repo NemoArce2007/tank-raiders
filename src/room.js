@@ -48,7 +48,7 @@ class Room{
     m.peer=peer;m.control={};m.lastInput=0;
     peer.member=m;peer.room=this;
     if(!this.host?.peer)this.host=m;
-    if(this.game)this.game.tanks[m.seat].player=true;
+    if(this.game)Object.assign(this.game.tanks[m.seat],{player:true,ack:null});
     peer.send({type:'welcome',seat:m.seat,pass:m.pass,room:this.id});
     this.refresh();
     if(this.game)peer.send(this.snapshot());
@@ -70,6 +70,10 @@ class Room{
     if(this.game){
       if(msg.type!=='input'||msg.round!==this.round)return;
       const c=m.control;
+      // Acknowledge only a client sequence number. It never controls
+      // position or the number of physics ticks played on the server.
+      if(Number.isSafeInteger(msg.seq)&&msg.seq>0)
+        this.game.tanks[m.seat].ack=[msg.seq,this.game.elapsed];
       c.x=finite(msg.x);c.y=finite(msg.y);c.aim=msg.aim==null?null:finite(msg.aim,Math.PI);
       c.assist=msg.assist!==false;c.repeat=!!msg.repeat;
       if(msg.fire)c.trigger=9;
@@ -128,7 +132,7 @@ class Room{
       holes:this.holes,loot:g.loot,boxes:g.boxes,drops:g.drops,
       tanks:g.tanks.map(t=>[short(t.x),short(t.y),short(t.face),short(t.angle),t.hp,t.max,short(t.walk),
         t.gun,t.ammo,short(t.reload),short(t.protect),short(t.dead),short(t.reveal),short(t.ghost),short(t.boost),
-        +t.jump,short(t.fire),short(t.hit),+t.moving,t.fly?short(t.fly.p):null,t.kills,t.deaths,t.name,+t.player,t.streak]),
+        +t.jump,short(t.fire),short(t.hit),+t.moving,t.fly?short(t.fly.p):null,t.kills,t.deaths,t.name,+t.player,t.streak,t.ack||null]),
       shots:g.shots.map(b=>[short(b.x),short(b.y),short(b.dir),b.kind,b.t.id]),events:this.events};
   }
   tick(now=Date.now()){

@@ -88,7 +88,7 @@ class Friends{
           if(this.name)localStorage.setItem(nickKey,this.name);
         }catch{}
         history.replaceState(null,'',doorUrl(this.id));
-        if(match){this.lastKeys=null;toast('已恢复连接')}
+        if(match){this.resetPrediction();toast('已恢复连接')}
       }else if(data.type==='lobby'){
         const ended=this.state?.running&&!data.running;
         this.state=data;
@@ -160,7 +160,7 @@ class Friends{
   }
   begin(){
     reset();hideDialog();loopStop();phase='game';stage=this.state.level;
-    count=3.2;acc=0;this.lastPacket=null;this.sentAt=0;this.lastKeys=null;
+    count=3.2;acc=0;this.lastPacket=null;this.resetPrediction();
     match=new Battle(stage,1,onEvent,{difficulty:this.state.difficulty});
     match.online=true;match.round=this.state.round;match.hero=match.tanks[this.seat];
     for(const t of match.tanks)t.player=t===match.hero;
@@ -169,6 +169,10 @@ class Friends{
     $('pause').setAttribute('aria-label','联机菜单');$('pause').title='对局菜单 Esc';
     $('live').textContent='准备出击';
     size();initArt();sound('start');lastFrame=performance.now();requestId=requestAnimationFrame(frame);
+  }
+  resetPrediction(){
+    this.step=0;this.sentAt=0;this.lastKeys=null;
+    this.moves=[];this.predicted=null;
   }
   apply(f){
     const m=match,now=performance.now();
@@ -188,14 +192,27 @@ class Friends{
     m.drops=f.drops;m.boxes=f.boxes;m.loot=f.loot;
     f.tanks.forEach((row,i)=>{
       const t=m.tanks[i],alive=t.hp>0;
-      let x,y,face,fly;
+      let x,y,face,fly,ack;
       [x,y,face,t.angle,t.hp,t.max,t.walk,t.gun,t.ammo,t.reload,t.protect,t.dead,t.reveal,t.ghost,
-        t.boost,t.jump,t.fire,t.hit,t.moving,fly,t.kills,t.deaths,t.name,t.human,t.streak]=row;
+        t.boost,t.jump,t.fire,t.hit,t.moving,fly,t.kills,t.deaths,t.name,t.human,t.streak,ack]=row;
       t.fly=fly==null?null:{p:fly};
-      if(!t.net||!alive||!t.hp||len(t.x-x,t.y-y)>1.65){
-        t.x=x;t.y=y;t.face=face;t.prevX=null;
-      }
+      const fresh=!t.net||!alive||!t.hp;
       t.net={x,y,face};
+      let goal=t.net;
+      if(t.player){
+        // Replay only movement the server has not simulated. This also
+        // holds the stop position while older packets are still in flight.
+        const next=ack?ack[0]+f.elapsed-ack[1]:0;
+        this.moves=fresh||t.fly?[]:this.moves.filter(v=>v.step>=next);
+        goal=this.predicted={x,y,face};
+        for(const v of this.moves){
+          m.move(goal,v.dx,v.dy,true);
+          goal.face=v.face;
+        }
+      }
+      if(fresh||len(t.x-goal.x,t.y-goal.y)>1.65){
+        t.x=goal.x;t.y=goal.y;t.face=goal.face;t.prevX=null;
+      }
     });
     m.shots=f.shots.map(([x,y,dir,kind,id])=>{
       const ap=kind==='ap',v=ap?TUNE.ap:TUNE.shell;
@@ -211,18 +228,19 @@ class Friends{
     syncStatus();
   }
   neutral(){
-    this.lastKeys=null;
-    if(match?.online)this.send({type:'input',round:match.round,x:0,y:0});
+    this.lastKeys=null;this.moves=[];
+    if(match?.online)this.send({type:'input',round:match.round,seq:++this.step,x:0,y:0});
   }
   advance(){
     if(count>0||this.lastPacket==null)return;
     const now=performance.now(),age=(now-this.lastPacket)/1000;
+    this.step++;
     const fire=buffer>0;
     updateInput();
     const {x,y,aim,assist,leap}=input,repeat=cfg.auto&&!fire&&input.shoot;
     const changed=!this.lastKeys||x!==this.lastKeys.x||y!==this.lastKeys.y||aim!==this.lastKeys.aim||repeat!==this.lastKeys.repeat;
     if(fire||leap||changed||now-this.sentAt>120){
-      const packet={type:'input',round:match.round,x,y,aim,assist,fire:fire&&input.shoot,repeat,jump:leap};
+      const packet={type:'input',round:match.round,seq:this.step,x,y,aim,assist,fire:fire&&input.shoot,repeat,jump:leap};
       if(this.send(packet)){this.lastKeys=packet;this.sentAt=now}
     }
     buffer=0;input.leap=false;
@@ -231,15 +249,21 @@ class Friends{
     // always come from the host simulation, including after a reconnect.
     for(const t of match.tanks){
       const target=t.net;if(!target)continue;
-      if(t.player&&t.hp&&!t.fly&&age<.24&&len(x,y)>.04){
-        const k=TUNE.drive*(t.boost>0?1.48:1)/Math.max(1,len(x,y));
-        match.move(t,x*k*DT,y*k*DT,true);
-        const predict=clip(age+(this.latency||0)/1000+.016,.018,.18);
-        const dx=target.x+x*k*predict-t.x,dy=target.y+y*k*predict-t.y;
-        if(len(dx,dy)>.13&&match.clear(t.x+dx*.12,t.y+dy*.12)){
-          t.x+=dx*.12;t.y+=dy*.12;
+      if(t.player&&t.hp&&!t.fly&&age<.24&&this.predicted){
+        const goal=this.predicted;
+        if(len(x,y)>.04){
+          const k=DT*TUNE.drive*(t.boost>0?1.48:1)/Math.max(1,len(x,y));
+          const dx=x*k,dy=y*k,face=aim??Math.atan2(y,x);
+          this.moves.push({step:this.step,dx,dy,face});
+          if(this.moves.length>36)this.moves.shift();
+          match.move(goal,dx,dy,true);goal.face=face;
+          match.move(t,dx,dy,true);
         }
-        t.face+=delta(t.face,aim??Math.atan2(y,x))*.57;
+        const nx=t.x+(goal.x-t.x)*.17,ny=t.y+(goal.y-t.y)*.17;
+        if(match.clear(nx,ny)){t.x=nx;t.y=ny}
+        else{t.x=goal.x;t.y=goal.y}
+        t.angle=aim??goal.face;
+        t.face+=delta(t.face,t.angle)*.57;
       }else{
         t.x+=(target.x-t.x)*.34;t.y+=(target.y-t.y)*.34;
         t.face+=delta(t.face,target.face)*.44;
