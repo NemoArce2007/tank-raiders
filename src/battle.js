@@ -2,7 +2,7 @@
    All positions use terrain cells. 60 Hz fixed-step rules are independent of the canvas. */
 'use strict';
 // Bump when terrain, controls or prediction become incompatible.
-const MAP_VERSION=5,W=26,CX=W/2,TAU=Math.PI*2,R=.635,DT=1/60;
+const MAP_VERSION=6,W=26,CX=W/2,TAU=Math.PI*2,R=.635,DT=1/60;
 const clip=(n,a,b)=>Math.max(a,Math.min(n,b)),sq=n=>n*n,len=Math.hypot,
       dist=(a,b)=>len(a.x-b.x,a.y-b.y),aim=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x),
       delta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a)),index=(x,y)=>Math.floor(y)*W+Math.floor(x),
@@ -22,7 +22,7 @@ const STAGES=[
   ['双桥水道','河道挡车不挡炮，抢先占领桥头。','完成 3 连击',p=>p.best>=3],
   ['青藤峡谷','草丛可以隐蔽车身，开火会暴露位置。','拾取 3 件道具',p=>p.items>=3],
   ['余晖港口','利用加速带穿过交叉火力。','击毁 7 辆敌车',p=>p.kills>=7],
-  ['潮汐要塞','击破金色空投，跳过水道直取基地。','发动 1 次雷霆突击',p=>p.jumps>0],
+  ['潮汐要塞','跳过水道，沿左路用普通弹打穿黄砖。','发动 1 次雷霆突击',p=>p.jumps>0],
   ['风暴之眼','借加速带抢占中路，绕到黄砖一侧进攻。','完成 5 连击',p=>p.best>=5]
 ];
 const GOALS=['赢得战斗','摧毁敌方基地'];
@@ -115,10 +115,12 @@ function recordResult(cfg,m){
 // . sand, b brick, s steel, ~ pool, g foliage, > accelerator, h base steel, f breakable yellow base bricks
 // Units are small bricks. A pair rotates with the opposing spawn, while
 // mirror places cover on both banks. Each stage shares its rules across modes.
+// Keep the solid steel layout on the short-pool opener. Canal maps have
+// a 2x2 brick flank on the red left and blue right, rotated with the base.
 const ARENAS=[
   {height:38,armored:true}, {height:34,armored:false},
   {height:38,armored:false},{height:34,armored:false},
-  {height:34,armored:true}, {height:38,armored:false}
+  {height:34,armored:false},{height:38,armored:false}
 ];
 function makeMap(level){
   const {height,armored}=ARENAS[level];
