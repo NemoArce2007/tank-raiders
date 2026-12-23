@@ -138,6 +138,7 @@ class Battle{
     this.mode=this.extended?'extended':'classic';
     this.difficulty=difficultyOf(options.difficulty);
     this.enemy=DIFFICULTIES[this.difficulty];
+    this.online=Array.isArray(options.seats);
     this.kit=this.extended?loadout(options.vehicle,options.xp):loadout(0);
     this.l=level; this.rand=randomStream(seed);this.emit=emit;
     this.map=makeMap(level);this.change=0; this.time=120;this.elapsed=0;
@@ -147,8 +148,9 @@ class Battle{
     this.terrainCosts=new Uint8Array(W*H);this.rev=-1;this.stamps=new Int32Array(W*H);
     this.trace=new Int32Array(W*H);this.cost=new Float32Array(W*H);this.stamp=0;
     for(let id=0;id<6;id++){
-      const team=Number(id>=3),slot=id%3,m=id===0?this.kit.hp:3;
-      const tank={id,team,slot,player:id===0,max:m,name:['我','飞鱼','阿栗','黑鸦','大熊','闪电'][id],kills:0,deaths:0,best:0,streak:0,items:0,jumps:0,baseHits:0,bricks:0,damage:0};
+      const team=Number(id>=3),slot=id%3,player=this.online?!!options.seats[id]:id===0;
+      const name=options.seats?.[id]||(id===0&&this.online?'海星':['我','飞鱼','阿栗','黑鸦','大熊','闪电'][id]);
+      const tank={id,team,slot,player,max:player?this.kit.hp:3,name,kills:0,deaths:0,best:0,streak:0,items:0,jumps:0,baseHits:0,bricks:0,damage:0};
       this.tanks.push(tank);this.spawn(tank,true);
     }
     this.hero=this.tanks[0];
@@ -315,7 +317,9 @@ class Battle{
     if(intruder)home.lastSeen={x:intruder.x,y:intruder.y,until:this.elapsed+72};
     const alarm=home.alarm?.until>this.elapsed?home.alarm:null;
     const threat=intruder||alarm||(home.lastSeen?.until>this.elapsed?home.lastSeen:null);
-    const guard=this.tanks.find(o=>o.team===t.team&&o.slot===2&&o.hp&&!o.fly);
+    const guard=this.online
+      ?this.tanks.findLast(o=>o.team===t.team&&!o.player&&o.hp&&!o.fly)
+      :this.tanks.find(o=>o.team===t.team&&o.slot===2&&o.hp&&!o.fly);
     const primary=t===guard;
     if(!primary){
       // One living teammate relieves a fallen guard or reinforces a siege.
@@ -352,8 +356,8 @@ class Battle{
   }
   decide(t){
     const a=t.ai,r=this.rand,home=this.bases[t.team],base=this.bases[1-t.team],k=t.team?1:-1;
-    const policy=t.team?this.enemy:DIFFICULTIES.normal;
-    const q=t.player ? .59 : t.team ? policy.skill+this.l*policy.step : .3+this.l*.04;
+    const policy=this.online||t.team?this.enemy:DIFFICULTIES.normal;
+    const q=t.player ? .59 : this.online||t.team ? policy.skill+this.l*policy.step : .3+this.l*.04;
     const nearest=(arr,from=t)=>arr.reduce((b,c)=>!b||dist(c,from)<dist(b,from)?c:b,null);
     const visible=this.tanks.filter(o=>o.hp&&o.team!==t.team&&!o.fly&&this.visible(o,t.team));
     const order=this.defense(t,visible,policy);
@@ -610,7 +614,7 @@ class Battle{
     const p=this.hero,stars=[win===0,win===0&&this.bases[1].hp===0,win===0&&STAGES[this.l][3](p)];
     this.result={win,why,stars};this.emit('finish',this.result);
   }
-  step(keys={}){
+  step(inputs={}){
     if(this.result)return;
     const dt=DT;
     this.elapsed++;this.time=Math.max(0,120-this.elapsed/60);
@@ -654,7 +658,8 @@ class Battle{
       }
       let speed=0,dir=t.angle;
       if(this.map[index(t.x,t.y)]==='>')t.boost=1.02;
-      if(t.player&&!keys.bot){
+      const keys=inputs.controls?inputs.controls[t.id]:inputs;
+      if(t.player&&keys&&!keys.bot){
         speed=clip(len(keys.x||0,keys.y||0),0,1);
         if(speed>.04)t.angle=dir=Math.atan2(keys.y,keys.x);
         if(keys.aim!=null)t.angle=keys.aim;
@@ -665,11 +670,11 @@ class Battle{
         const a=t.ai;
         a.tick-=dt;a.wait-=dt;a.roam-=dt;a.hold-=dt;a.depart-=dt;
         if(a.tick<=0){
-          a.tick=t.team?this.enemy.think+this.rand()*.063-this.l*.007:.215+this.rand()*.065-this.l*.008;
+          a.tick=this.online||t.team?this.enemy.think+this.rand()*.063-this.l*.007:.215+this.rand()*.065-this.l*.008;
           this.decide(t);
         }
         t.angle=dir=a.yaw;
-        speed=(t.team?4.02+.066*this.l:4.09+.035*this.l)*a.v;
+        speed=(this.online||t.team?4.02+.066*this.l:4.09+.035*this.l)*a.v;
       }
       t.face+=delta(t.face,t.angle)*.57;
       if(t.fly)continue;
