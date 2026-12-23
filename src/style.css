@@ -95,6 +95,8 @@ h2{font-size:1.52em;font-weight:1000;line-height:1.25;margin:0;letter-spacing:.1
 .stage canvas{height:min(12.9vh,7.3em);image-rendering:pixelated;border:2px solid var(--navy);box-shadow:0 1px 0 #fff}
 .stage.sel{background:#98eaff;box-shadow:inset 0 3px white,0 3px #075ba4;border-color:#086dc5}
 .stage b{font-size:.96em}
+.fort{padding:.14em .57em;border-radius:.35em;background:#ffcb55;color:#643700;box-shadow:inset 0 0 0 1px #c67a21;font-size:.86em;line-height:1.32;letter-spacing:.03em}
+.fort.steel{background:#405975;color:white;box-shadow:inset 0 0 0 1px #263d60}
 .grade{display:inline-flex;gap:.16em;color:#b1a494;font-size:1em;vertical-align:middle}
 .grade svg{width:1.45em;height:1.45em;filter:none}
 .grade .gold{color:#ffc71c}
@@ -138,6 +140,26 @@ p{font-weight:700;line-height:1.7;margin:.4em 0;font-size:.95em}
  #content{padding:.85em 1em}#actions{padding:.2em .5em 1em}
  #actions button,.tabs button{font-size:1em;padding:.33em 1em .44em;border-width:2px}
  #playbar .audio{display:none}.topline{top:4vh}
+}
+@media(orientation:landscape) and (min-width:450px){
+ #content[data-scene="levels"]{padding:.62em .94em .34em}
+ #content[data-scene="levels"] .preference{margin-bottom:.55em}
+ #levels{padding-bottom:.2em;gap:.6em}
+ #levels .stage canvas{height:min(11vh,6.2em)}
+}
+@media(orientation:landscape) and (max-height:685px) and (min-width:450px){
+ #panel:has(#levels){max-width:100%;font-size:clamp(13px,2.24vh,15px)}
+ #levels .stage{display:grid;grid-template-columns:auto auto;justify-items:center;column-gap:.5em;row-gap:.25em;padding:.45em .3em}
+ #levels .stage canvas{grid-column:1;grid-row:1/4;height:min(10vw,4.7em)}
+ #levels .grade{font-size:.83em}
+}
+@media(orientation:landscape) and (max-height:370px) and (min-width:450px){
+ #content[data-scene="levels"]{padding:.35em .75em}
+ #content[data-scene="levels"] .preference{margin:0 0 .26em}
+ #levels{gap:.38em}
+ #levels .stage{padding:.15em;row-gap:.06em;column-gap:.38em;line-height:1.13}
+ #levels .stage canvas{height:3.8em}
+ #levels .grade{font-size:.76em}
 }
 @media(max-aspect-ratio:6/5){
  #scenery{background-size:auto 100%;background-position:63% 50%}
@@ -288,7 +310,8 @@ p{font-weight:700;line-height:1.7;margin:.4em 0;font-size:.95em}
  #content[data-scene="members"]{padding:.9em .72em}
  .squad{border-width:2px}.squad h3{padding:.25em .44em;font-size:1em}
  .pilot{padding:.32em .36em;gap:.18em}.tankMark{width:1.52em}
- .roomPrefs label{gap:.25em}.roomPrefs select{padding:.4em .19em}
+ .roomPrefs{display:grid;grid-template-columns:100%}
+ .roomPrefs label{gap:.25em}.roomPrefs select{flex:1;padding:.4em .19em}
  #content[data-scene="members"]+#actions{gap:.5em}
  #content[data-scene="members"]+#actions button{padding-left:.55em;padding-right:.55em}
 }

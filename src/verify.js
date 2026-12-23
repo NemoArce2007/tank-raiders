@@ -175,18 +175,37 @@ test('the last 30 seconds change neither tap cooldown nor projectile speed in ei
    assert.ok(b.shots.every(o=>Math.abs(o.dy+12.35)<1e-6));
  }
 });
-test('only mixed defenses allow an early flank attack with normal shells, from both sides',()=>{
- for(let stage=0;stage<6;stage++)for(const team of [0,1]){
-  const b=new Battle(stage,99),p=b.tanks[team?3:0],base=b.bases[1-team];
+test('only the short-pool opener has solid steel, every other island has a mirrored 2x2 brick flank',()=>{
+ for(let stage=0;stage<6;stage++)for(const mode of ['classic','extended'])for(const team of [0,1]){
+  const b=new Battle(stage,99,()=>{},{mode,vehicle:1}),p=b.tanks[team?3:0],base=b.bases[1-team];
   p.player=true;b.tanks=[p];p.x=base.x+(team?6:-6);p.y=base.y;p.angle=team?Math.PI:0;
-  const steel=stage===0||stage===4;
-  assert.equal(b.armored,steel);
+  const steel=stage===0;
+  assert.equal(b.armored,steel,mode+' stage '+(stage+1));
+  const rows=[0,1,2,3].map(d=>{
+    const start=(team?b.height-1-d:d)*W+base.x-3;
+    return b.map.slice(start,start+6).join('');
+  });
+  const side=steel?'hh..hh':team?'hh..ff':'ff..hh';
+  assert.deepEqual(rows,[side,side,'hhhhhh','hhhhhh']);
   assert.equal(b.map.filter(c=>c==='f').length,steel?0:8);
   assert.ok(!b.line(p,base));assert.equal(b.line(p,base,false,true),!steel);
   for(let i=0;i<2;i++){b.step({shoot:true});wait(b,19)}
   assert.equal(base.hp,4);assert.equal(b.line(p,base),!steel);b.step({shoot:true});wait(b,30);
   assert.equal(base.hp,steel?4:3);assert.ok(b.left>118);assert.equal(b.open,false);
   assert.equal(b.map.filter(c=>c==='h').length,steel?40:32);
+ }
+});
+test('extended starting AP opens both courses and damages the base only on subsequent shots',()=>{
+ for(const level of [0,4]){
+  const b=new Battle(level,99,()=>{},{mode:'extended',vehicle:3}),p=b.hero;
+  b.tanks=[p];p.x=W/2;p.y=6.5;
+  for(const [shots,hp] of [4,4,2,0].entries()){
+   b.step({shoot:true});wait(b,25);
+   assert.equal(b.bases[1].hp,hp);
+   assert.equal(p.reserve,3-shots);
+   assert.equal(p.bricks,Math.min(shots+1,2)*2);
+  }
+  assert.equal(b.result.win,0);
  }
 });
 test('ordinary shots bounce and AP clears two steel layers one plate at a time',()=>{

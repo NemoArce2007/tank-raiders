@@ -8,6 +8,9 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(cfg));keep=true}catc
 let roomPlay=null;
 let phase='home',match=null,scene='',count=0,stage=cfg.classic.level,frameDelta=0,bonus=0,lastFrame=0,acc=0,pending=null;
 const fieldSize=level=>W+' × '+ARENAS[level].height+' 格';
+// Directions refer to the enemy base as viewed by the attacking team.
+const fortLabel=(level,team=0)=>ARENAS[level].armored?'全钢护墙':team?'右侧黄砖':'左侧黄砖';
+const fortHint=(level,team=0)=>fortLabel(level,team)+(ARENAS[level].armored?' · 用穿甲弹或绿铲':' · 普通弹可击碎');
 const held=new Set(),input={x:0,y:0,aim:null,shoot:false,leap:false,taps:[]},joy={id:null,cx:0,cy:0,dx:0,dy:0},fingers=new Set();
 let mouse=null,touch=matchMedia('(pointer:coarse)').matches||innerHeight>innerWidth;
 const setTouch=v=>{touch=v;document.body.classList.toggle('touch',v)};
@@ -215,7 +218,8 @@ function levels(mode='classic'){
   STAGES.forEach(([name],i)=>{
     const b=document.createElement('button');
     b.className='stage'+(i===s.level?' sel':'');
-    b.innerHTML='<b>'+pad(i+1)+' '+name+'</b>'+grade(s.record[i]?.stars);
+    const wall='<span class="fort'+(ARENAS[i].armored?' steel':'')+'">'+fortLabel(i)+'</span>';
+    b.innerHTML='<b>'+pad(i+1)+' '+name+'</b>'+wall+grade(s.record[i]?.stars);
     const preview=new Battle(i,1);b.prepend(mapArt(preview));
     b.onclick=()=>{s.level=i;if(!ext)setLevel();else save();all('.stage').forEach((q,j)=>q.classList.toggle('sel',i===j));tip()};
     $('levels').appendChild(b);
@@ -250,7 +254,7 @@ function help(tab=0){
     rule('计分','时间到时比较击毁数，同分时首杀方胜。双方都没有击毁记录则平局。战车被毁后 5 秒复活。')+
     rule('地形','砖墙打碎后可能掉落道具。钢板需要穿甲弹。躲进草丛可隐蔽，近身或开火会暴露。加速带可短暂提速。')+
     rule('空投','剩余 100、70、40、20 秒时小心红圈。空投能砸毁坦克，打掉箱子四格耐久，再开车拾取道具。')+
-    rule('基地','第 1、5 关基地全钢护墙。其余关卡红方左侧、蓝方右侧有黄砖，普通弹可击碎。穿甲弹能逐层拆钢板，打在接缝处可同时打掉相邻两块。打开缺口即可进攻。')+
+    rule('基地','第 1 关全钢护墙。第 2 至 6 关红方基地左侧、蓝方基地右侧各有 2 × 2 格黄砖，普通弹可击碎。打钢板要用穿甲弹，朝同一位置打两发开出缺口，再打基地。穿甲型自带的特殊弹用完后会换回普通弹。')+
     rule('守卫','有电脑守卫时，它会在钢墙前方或黄砖一侧巡逻。先解决守卫，或借草丛和伪装绕行。')+
     rule('铲子','捡到绿色铲子会同时拆掉双方基地的护墙。倒计时不会拆墙。')+
     rule('星级','获胜得一星。获胜时摧毁基地、完成本关挑战各加一星。重复挑战可以补星。');
@@ -272,7 +276,7 @@ function modeLabel(){return (match.online?(match.hero.team?'联机 · 红方 ↓
 function showPause(){
   const d=match.demolition;
   const event=d?'<p class="c sub">剩 '+d.left+' 秒时，'+(d.team?'红方':'蓝方')+'「'+escapeText(d.name)+'」拾取绿色铲子，双方护墙已拆除。</p>':'';
-  dialog('pause',match.online?'对局进行中':'战斗暂停',scores()+'<p class="c">'+modeLabel()+'<br>第 '+pad(stage+1)+' 关 '+STAGES[stage][0]+ (match.online?'':' · '+STAGES[stage][2])+'</p>'+event+options(),
+  dialog('pause',match.online?'对局进行中':'战斗暂停',scores()+'<p class="c">'+modeLabel()+'<br>第 '+pad(stage+1)+' 关 '+STAGES[stage][0]+ (match.online?'':' · '+STAGES[stage][2])+(d?'':'<br>'+fortHint(stage,match.hero.team))+'</p>'+event+options(),
     [[match.online?'退出房间':'返回营地',home,'blue'],['作战手册',()=>help(),'blue'],['继续战斗',resume]]);
   bindOptions()
 }

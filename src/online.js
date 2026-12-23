@@ -135,7 +135,7 @@ class Friends{
     };
     const select=(id,value,labels)=>'<select id="'+id+'" '+(host?'':'disabled')+'>'+
       Object.entries(labels).map(([k,n])=>'<option value="'+k+'" '+(String(value)===k?'selected':'')+'>'+n+'</option>').join('')+'</select>';
-    const settings='<div class="roomPrefs"><label>地图 '+select('roomMap',s.level,STAGES.map(([name],i)=>name+' '+fieldSize(i)))+
+    const settings='<div class="roomPrefs"><label>地图 '+select('roomMap',s.level,STAGES.map(([name],i)=>name+' · '+fortLabel(i,side)+' · '+fieldSize(i)))+
       '</label><label>电脑 '+select('roomBots',s.difficulty,Object.fromEntries(Object.entries(DIFFICULTIES).map(([k,v])=>[k,v.name])))+'</label></div>';
     const playing=s.members.filter(m=>m.connected).length;
     const actions=[['退出',home,'blue'],['复制邀请链接',()=>this.copy(),'blue']];

@@ -339,7 +339,7 @@ function drawOverlay(tanks){
   }
   if(count>0||count>-.42&&!m.elapsed){
     const hint=m.online?'点按开火  ·  最后 30 秒六发弹仓':'点按开火  ·  四发逐颗装填';
-    if(count>0)textAt(count>1.68?(m.armored?'钢板护墙  ·  寻找穿甲弹或绿铲':p.team?'右侧黄砖  ·  普通弹可击碎':'左侧黄砖  ·  普通弹可击碎'):hint,v/2,h*.34,22,'#fff',5);
+    if(count>0)textAt(count>1.68?fortHint(m.l,p.team):hint,v/2,h*.34,22,'#fff',5);
     const label=count>0?Math.ceil(Math.min(count,3)):'出击！';
     const y=h*.48;g.save();g.translate(v/2,y);const s=1+Math.pow(count%1,6)*.35;g.scale(s,s);
     textAt(label,0,6,71,'#c45a21',11);textAt(label,0,0,71,'#ffdf42',7);g.restore()

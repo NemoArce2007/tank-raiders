@@ -188,6 +188,33 @@ test('all six room maps use the solo dimensions, spawns, terrain and destruction
     assert.deepEqual(g.map,local.map);
   }
 });
+test('both crews see the same steel stops and brick breaches before any shovel is collected',()=>{
+  for(let level=0;level<6;level++){
+    const r=new Room(),blue=player(r,'蓝'),red=player(r,'红');
+    r.command(blue,{type:'settings',level});
+    r.command(blue,{type:'start',round:0});
+    const g=r.game;
+    // Tick a 1.2 second window ending now so simulated input never expires early.
+    r.started=Date.now()-1200;
+    for(const t of g.tanks)t.ai.tick=99;
+    // Attack the opposing bases at the same time, away from the parked bots.
+    Object.assign(g.tanks[0],{x:8.5,y:1});
+    Object.assign(g.tanks[3],{x:W-8.5,y:g.height-1});
+    for(let i=0;i<3;i++){
+      for(const p of [blue,red])r.command(p,{type:'input',round:1,fire:true,shotAngle:p===blue?0:Math.PI,assist:false});
+      for(let k=1;k<=4;k++)r.tick(r.started+(i*4+k)*100);
+      const a=blue.received.at(-1),b=red.received.at(-1);
+      assert.equal(a.type,'frame');
+      assert.deepEqual(a.holes,b.holes);
+      assert.deepEqual(a.bases,b.bases);
+      assert.equal(!!a.open,false);
+      assert.equal(a.holes.length,level===0?0:Math.min(i+1,2)*4,'level '+(level+1));
+      assert.ok(a.holes.every(j=>r.initial[j]==='f'));
+      const hp=level>0&&i===2?3:4;
+      assert.deepEqual(a.bases.map(v=>v[0]),[hp,hp]);
+    }
+  }
+});
 test('one server clock plays a whole round and returns all clients to the same result',()=>{
   const r=new Room(),a=player(r,'甲'),b=player(r,'乙');r.start();
   for(let time=0;time<=120200&&r.game;time+=150)r.tick(r.started+time);

@@ -53,6 +53,19 @@ test('both teams patrol the fort on all six maps instead of chasing distant pick
   }
 });
 
+test('guards patrol the vulnerable flank in training, extended games and rooms',()=>{
+  for(const options of [{},{mode:'extended',vehicle:3},{seats:['blue',null,null,'red']}]){
+    for(let level=0;level<6;level++){
+      const b=new Battle(level,444,()=>{},options);
+      for(const guard of [b.tanks[2],b.tanks[5]]){
+        const home=b.bases[guard.team],goal=b.defense(guard,[],b.enemy).goal;
+        if(level===0)assert.ok(Math.abs(goal.y-home.y)>4);
+        else assert.ok((goal.x-home.x)*(guard.team?-1:1)>4);
+      }
+    }
+  }
+});
+
 test('the guard prioritises an intruder, calls backup and never aims at a hidden target',()=>{
   const b=create(),p=b.hero,g=b.tanks[5],home=b.bases[1];
   b.map.fill('.');
