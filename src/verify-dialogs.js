@@ -202,3 +202,42 @@ test('late online frames do not pull a stopped tank back before its inputs are a
   assert.equal(read('roomPlay.moves.length'),0);
   assert.ok(Math.abs(read('match.hero.y') - r.game.tanks[0].y) < .001);
 });
+
+test('stalled handshakes retry twice, while cancel and server denials stop immediately', () => {
+  const { context, click, get } = menu();
+  const sockets=[],timers=new Map();
+  let next=0;
+  const cancel=id=>timers.delete(id);
+  Object.assign(context,{
+    location:{hash:'',host:'game.test',protocol:'https:'},
+    setTimeout(fn,ms){timers.set(++next,{fn,ms});return next},
+    clearTimeout:cancel,clearInterval:cancel,
+    WebSocket:class {
+      static OPEN=1;
+      constructor(){sockets.push(this);this.readyState=0}
+      close(){this.closed=true}
+    }
+  });
+  const fire=ms=>{
+    const [id,timer]=[...timers].find(([,t])=>t.ms===ms);
+    timers.delete(id);timer.fn();
+  };
+  const read=expr=>runInNewContext(expr,context);
+  read(readFileSync(join(__dirname,'online.js'),'utf8'));
+  read('roomPlay=new Friends();roomPlay.connect()');
+  fire(6500);assert.ok(sockets[0].closed);
+  fire(450);assert.equal(sockets.length,2);
+  sockets[1].onclose();fire(900);
+  sockets[2].onclose();
+  assert.equal(sockets.length,3);
+  assert.equal(timers.size,0);
+  assert.match(get('nameHint').textContent,/连接中断/);
+  read('roomPlay.tries=0;roomPlay.connect()');
+  sockets[3].onclose();click('back');
+  assert.equal(timers.size,0);
+  assert.equal(read('roomPlay'),null);
+  read('roomPlay=new Friends();roomPlay.connect()');
+  sockets[4].onmessage({data:JSON.stringify({type:'denied',reason:'房间已满'})});
+  assert.equal(timers.size,0);
+  assert.equal(get('nameHint').textContent,'房间已满');
+});

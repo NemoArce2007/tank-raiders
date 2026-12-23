@@ -35,7 +35,7 @@ class Friends{
       if(!this.name||Array.from(this.name).length>10||/[\p{C}<>&"'\u2028\u2029]/u.test(this.name)){
         $('nameHint').textContent='请用 1 至 10 个字，避开特殊符号。';nick.focus();return;
       }
-      enableAudio();this.connect();
+      enableAudio();this.tries=0;this.connect();
     };
     if(!touch){nick.focus();nick.select()}
   }
@@ -59,11 +59,27 @@ class Friends{
   }
   connect(){
     this.close();
+    const limit=this.pass?5:2;
     if(!match)dialog('connecting',this.pass?'正在重连':'正在连接',
-      '<p class="c">正在进入好友房间…</p>',[['取消',home,'blue']]);
+      '<p class="c">'+(this.tries?'连接未建立，正在重试 '+this.tries+' / '+limit+'…':'正在进入好友房间…')+'</p>',
+      [['取消',home,'blue']]);
     const ws=this.ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/room');
-    this.timeout=setTimeout(()=>ws.close(),12500);
+    // Some networks leave the upgrade pending without ever delivering
+    // onclose. Retry that handshake independently of room admission.
+    const interrupted=()=>{
+      if(this.ws!==ws)return;
+      this.close();
+      if(this.tries<limit){
+        this.tries++;reset();
+        if(match)toast('连接中断，正在重连…');
+        this.retry=setTimeout(()=>this.connect(),this.tries*450);
+      }else this.enter('连接中断，请检查网络后重试。');
+    };
+    ws.onclose=interrupted;
+    this.timeout=setTimeout(interrupted,6500);
     ws.onopen=()=>{
+      clearTimeout(this.timeout);
+      this.timeout=setTimeout(interrupted,11000);
       this.lastSeen=performance.now();
       this.send(this.id?{type:'join',room:this.id,name:this.name,pass:this.pass}:{type:'create',name:this.name});
       const ping=()=>{
@@ -97,13 +113,6 @@ class Friends{
         }else if(ended&&data.summary)this.results();
         else if(scene!=='roomEnd')this.lobby();
       }else if(data.type==='frame'&&match?.round===data.round)this.apply(data);
-    };
-    ws.onclose=()=>{
-      this.close();
-      if(this.pass&&this.tries++<5){
-        reset();if(match)toast('连接中断，正在重连…');
-        this.retry=setTimeout(()=>this.connect(),Math.min(2800,this.tries*550));
-      }else this.enter('连接中断，请检查网络后重试。');
     };
   }
   lobby(){
