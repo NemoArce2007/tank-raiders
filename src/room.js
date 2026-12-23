@@ -1,6 +1,6 @@
 // Authoritative simulation. A transport supplies send(message) and owns one seat.
 const {randomBytes} = require('node:crypto');
-const {Battle, STAGES, DIFFICULTIES, makeMap, MAP_VERSION} = require('./battle');
+const {Battle, STAGES, DIFFICULTIES, makeMap, MAP_VERSION, tapFire, finishInput} = require('./battle');
 const token=()=>randomBytes(16).toString('base64url');
 const validId=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{22}$/.test(s);
 const short=n=>Math.round(n*1000)/1000;
@@ -75,8 +75,9 @@ class Room{
       if(Number.isSafeInteger(msg.seq)&&msg.seq>0)
         this.game.tanks[m.seat].ack=[msg.seq,this.game.elapsed];
       c.x=finite(msg.x);c.y=finite(msg.y);c.aim=msg.aim==null?null:finite(msg.aim,Math.PI);
-      c.assist=msg.assist!==false;c.repeat=!!msg.repeat;
-      if(msg.fire)c.trigger=9;
+      c.assist=msg.assist!==false;c.hold=!!msg.repeat;
+      if(msg.cancel){c.taps=0;c.leap=false}
+      else if(msg.fire)tapFire(c);
       if(msg.jump)c.leap=true;
       m.lastInput=Date.now();
       return;
@@ -149,15 +150,13 @@ class Room{
       for(const m of this.members)if(m.peer){
         if(now-m.lastInput>450)m.control={};
         const c=m.control;
-        c.shoot=c.trigger>0||c.repeat;
-        if(c.trigger)c.trigger--;
+        c.shoot=c.taps>0||c.hold;
+        c.repeat=!c.taps&&c.hold;
         this.controls[m.seat]=c;
       }
       g.step({controls:this.controls});
       for(const m of this.members){
-        const t=g.tanks[m.seat];
-        m.control.leap=false;
-        if(t.fire>.12||!t.hp||!t.ammo)m.control.trigger=0;
+        finishInput(m.control,g.tanks[m.seat]);
       }
     }
     if(g.result||now-this.sentAt>=(until<0?100:48)){

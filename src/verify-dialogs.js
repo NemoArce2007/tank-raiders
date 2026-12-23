@@ -86,13 +86,19 @@ test('the mobile pad stays fixed, reverses across its centre and releases indepe
   down(touch(1,70)); move(71);
   assert.equal(read('joy.dx'), 0);
   move(82); const standard = read('joy.dx');
-  assert.ok(standard > .6 && standard < 1);
+  assert.ok(standard > .25 && standard < .32);
+  move(100);assert.ok(read('joy.dx')>.75&&read('joy.dx')<1);
   move(220); assert.equal(read('joy.dx'), 1);
-  assert.equal(get('knob').style.transform,'translate3d(20px,0px,0)');
+  assert.equal(get('knob').style.transform,'translate3d(32px,0px,0)','left edge leaves room for the thumb');
+  context.events.pointermove(touch(1,185,233));
+  assert.equal(read('joy.dy'),0);
+  context.events.pointermove(touch(1,120,180));
+  assert.ok(Math.abs(read('joy.dy + joy.dx'))<.0001);
+  assert.ok(Math.abs(read('Math.hypot(joy.dx,joy.dy)')-1)<.0001);
   move(181); assert.equal(read('joy.dx'),1);
   assert.equal(get('stick').style.transform,undefined);
   move(70);assert.equal(read('joy.dx'),0);
-  move(55);assert.ok(read('joy.dx')<-.65);
+  move(55);assert.ok(read('joy.dx')<-.35);
   assert.equal(measures, 2, 'no repeated layout reads during a drag');
   down(touch(2,560));
   read('updateInput()');
@@ -107,6 +113,28 @@ test('the mobile pad stays fixed, reverses across its centre and releases indepe
   assert.ok(read('joy.dx')>standard);
   context.events.pointercancel(touch(1,82));
   assert.equal(read('joy.id'), null);
+});
+
+test('two touch taps in one animation frame survive cooldown without becoming held fire',()=>{
+  const {context,get,click}=menu();
+  context.rememberPoses=()=>{};
+  const read=expr=>runInNewContext(expr,context);
+  click('start');
+  read('count=0;match.tanks=[match.hero];match.map.fill(".")');
+  const tap=id=>{
+    const e={pointerType:'touch',pointerId:id,currentTarget:get('fire'),preventDefault(){}};
+    get('fire').listeners.pointerdown(e);context.events.pointerup(e);
+  };
+  tap(2);tap(3);
+  read('for(let i=0;i<8;i++)simulation()');
+  assert.equal(read('match.hero.ammo'),3);
+  read('simulation()');
+  assert.equal(read('match.hero.ammo'),2);
+  read('for(let i=0;i<30;i++)simulation()');
+  assert.equal(read('match.hero.ammo'),2);
+  tap(4);tap(5);read('simulation()');click('pause');click('back');
+  read('for(let i=0;i<10;i++)simulation()');
+  assert.equal(read('match.hero.ammo'),1);
 });
 
 for (const target of ['back', 'overlay']) {
@@ -188,17 +216,27 @@ test('late online frames do not pull a stopped tank back before its inputs are a
     roomPlay=new Friends();
     roomPlay.state={level:0,difficulty:'normal',round:1};roomPlay.seat=0;
     roomPlay.send=msg=>{commands.push(msg);return true};
-    roomPlay.begin();roomPlay.apply(firstFrame);held.add("KeyW");
+    roomPlay.begin();roomPlay.apply({...firstFrame,count:2.7});
+    for(let i=0;i<6;i++)roomPlay.advance();
+  `);
+  assert.ok(Math.abs(read('count')-2.6)<.0001);
+  assert.equal(context.commands.length,0);
+  read(`
+    roomPlay.apply({...firstFrame,count:2.68});
+    if(count>2.61)throw Error('camera rewound');
+    roomPlay.apply(firstFrame);held.add("KeyW");
     for(let i=0;i<18;i++)roomPlay.advance();
     held.clear();roomPlay.advance();
   `);
   const y = read('match.hero.y');
-  assert.ok(y < r.game.bases[0].y-1.3);
+  assert.ok(Math.abs(y-(r.game.bases[0].y-4.2*18/60))<.0001);
   read('roomPlay.apply(firstFrame);roomPlay.advance()');
   assert.ok(Math.abs(read('match.hero.y') - y) < .001);
   r.command(peer,context.commands[0]);
   r.tick(r.started+150);
   context.secondFrame=r.snapshot();
+  // A late snapshot with a slightly different drive time must not rock the camera.
+  context.secondFrame.tanks[0][1]-=.09;
   read('roomPlay.apply(secondFrame);roomPlay.advance()');
   assert.equal(read('roomPlay.moves.length'),9);
   assert.ok(Math.abs(read('match.hero.y') - y) < .001);

@@ -8,8 +8,8 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(cfg));keep=true}catc
 let roomPlay=null;
 let phase='home',match=null,scene='',count=0,stage=cfg.classic.level,frameDelta=0,bonus=0,lastFrame=0,acc=0,pending=null;
 const fieldSize=level=>W+' × '+ARENAS[level].height+' 格';
-const held=new Set(),input={x:0,y:0,aim:null,shoot:false,leap:false},joy={id:null,cx:0,cy:0,dx:0,dy:0},fingers=new Set();
-let buffer=0,mouse=null,touch=matchMedia('(pointer:coarse)').matches||innerHeight>innerWidth;
+const held=new Set(),input={x:0,y:0,aim:null,shoot:false,leap:false,taps:0},joy={id:null,cx:0,cy:0,dx:0,dy:0},fingers=new Set();
+let mouse=null,touch=matchMedia('(pointer:coarse)').matches||innerHeight>innerWidth;
 const setTouch=v=>{touch=v;document.body.classList.toggle('touch',v)};
 function show(id,on){$(id).hidden=!on}
 function bind(id,action){$(id).onclick=action}
@@ -87,7 +87,7 @@ async function toggleFull(){
   catch{toast('浏览器暂不支持全屏')}
 }
 function reset(){
-  held.clear();fingers.clear();buffer=0;mouse=null;joy.id=null;joy.dx=joy.dy=0;
+  held.clear();fingers.clear();input.taps=0;mouse=null;joy.id=null;joy.dx=joy.dy=0;
   $('knob').style.transform='';$('fire').classList.remove('pressed');
   Object.assign(input,{x:0,y:0,aim:null,shoot:false,leap:false});
 }
@@ -302,12 +302,11 @@ function updateInput(){
     const dx=mouse.x-(vw/2+(match.hero.x-cam.x)*scale),dy=mouse.y-(vh/2+(match.hero.y-cam.y)*scale);
     const d=Math.max(len(dx,dy),scale);input.x=dx/d;input.y=dy/d;
   }
-  if(mouse&&(fingers.size||buffer>0)&&mouse.fire)input.aim=mouseDir(mouse);
-  else if(!buffer)input.aim=null;
+  if(mouse&&(fingers.size||input.taps)&&mouse.fire)input.aim=mouseDir(mouse);
+  else if(!input.taps)input.aim=null;
   input.assist=cfg.assist&&input.aim==null;
-  input.repeat=buffer<=0&&cfg.auto;
-  input.shoot=(buffer>0||cfg.auto&&(held.has('Space')||held.has('KeyJ')||fingers.size>0))&&match.hero.hp>0;
-  buffer=match.hero.hp?Math.max(0,buffer-DT):0;
+  input.repeat=!input.taps&&cfg.auto;
+  input.shoot=(input.taps>0||cfg.auto&&(held.has('Space')||held.has('KeyJ')||fingers.size>0))&&match.hero.hp>0;
 }
 function mouseDir(q){return Math.atan2(q.y-vh/2-(match.hero.y-cam.y)*scale,q.x-vw/2-(match.hero.x-cam.x)*scale)}
 function syncStatus(){
@@ -320,15 +319,14 @@ function simulation(){
   if(count>0){
     const prev=Math.ceil(count);count-=DT;
     if(Math.ceil(count)!==prev&&prev<=3)sound(count<=0?'ready':'tick');
-    if(count<=0){count=0;announce('向上进攻 · 摧毁红方基地',cream,2.2);buffer=0}
+    if(count<=0){count=0;announce('向上进攻 · 摧毁红方基地',cream,2.2);input.taps=0}
     return;
   }
   if(match.result){bonus+=DT;if(bonus>.65)end();return}
   updateInput();
   rememberPoses();
   match.step(input);
-  if(input.shoot&&(match.hero.fire>.12||!match.hero.ammo))buffer=0;
-  input.leap=false;
+  finishInput(input,match.hero);
   if(match.elapsed%10===1)syncStatus();
 }
 let requestId=0;
@@ -349,17 +347,22 @@ function startStick(e){
   const cx=box.left+box.width/2,cy=box.top+box.height/2;
   if(len(e.clientX-cx,e.clientY-cy)>box.width/2)return;
   joy.id=e.pointerId;joy.cx=cx;joy.cy=cy;
-  joy.travel=(pad.clientWidth-$('knob').offsetWidth)/2;
-  joy.range=clip(box.width*.235,16,26)*[1.35,1,.74][cfg.sensitivity];
+  const radius=box.width/2;
+  joy.dead=clip(radius*.065,2.5,5);
+  const thumb=$('knob').offsetWidth/2;
+  joy.travel=Math.max(0,Math.min(radius*.72,cx-thumb-2,vh-cy-thumb-3));
+  joy.range=radius*[.88,.68,.48][cfg.sensitivity];
   drag(e);
 }
 function drag(e){
   const dx=e.clientX-joy.cx,dy=e.clientY-joy.cy,d=len(dx,dy),r=joy.range;
-  const ux=d?dx/d:0,uy=d?dy/d:0,travel=Math.min(d,r);
-  // Suppress tiny tremors, preserve fine steering and reach full speed early.
-  const v=1-sq(1-clip((travel-2)/(r-2),0,1));
-  joy.dx=v*ux;joy.dy=v*uy;
-  const offset=joy.travel*travel/r;
+  const ux=d?dx/d:0,uy=d?dy/d:0;
+  const throttle=clip((d-joy.dead)/(r-joy.dead),0,1);
+  // Blend out small sideways thumb errors near straight lanes. Preserve diagonals.
+  const axis=a=>a*clip((Math.abs(a)-.045)/.11,0,1);
+  const x=axis(ux),y=axis(uy),v=throttle*(1.35-.35*throttle)/(len(x,y)||1);
+  joy.dx=v*x;joy.dy=v*y;
+  const offset=d<=joy.dead?0:Math.min(d,joy.travel);
   $('knob').style.transform='translate3d('+ux*offset+'px,'+uy*offset+'px,0)';
 }
 function point(e){
@@ -378,7 +381,7 @@ function point(e){
     input.aim=mouseDir(mouse)
   }
   if(count>0){skip();return}
-  fingers.add(e.pointerId);buffer=.15;$('fire').classList.add('pressed');
+  fingers.add(e.pointerId);tapFire(input);$('fire').classList.add('pressed');
 }
 for(const target of [view,$('fire'),$('jump')]){
   target.addEventListener('pointerdown',point);
@@ -388,7 +391,7 @@ window.addEventListener('pointermove',e=>{
   if(e.pointerId===joy.id)drag(e);
   if(e.pointerType==='mouse'&&mouse){
     mouse.x=e.clientX;mouse.y=e.clientY;mouse.move=!!(e.buttons&2);
-    if(!mouse.fire&&(e.buttons&1)&&mouse.move&&phase==='game'){buffer=.15;fingers.add(e.pointerId)}
+    if(!mouse.fire&&(e.buttons&1)&&mouse.move&&phase==='game'){tapFire(input);fingers.add(e.pointerId)}
     if(mouse.fire&&!(e.buttons&1))fingers.delete(e.pointerId);
     mouse.fire=!!(e.buttons&1);
   }
@@ -397,7 +400,7 @@ function pointerEnd(e){
   if(e.pointerId===joy.id){
     joy.id=null;joy.dx=joy.dy=0;$('knob').style.transform=''
   }
-  if(e.pointerType==='mouse'&&mouse){mouse.move=false;if(!buffer)mouse=null}
+  if(e.pointerType==='mouse'&&mouse){mouse.move=false;if(!input.taps)mouse=null}
   fingers.delete(e.pointerId);if(!fingers.size)$('fire').classList.remove('pressed')
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,pointerEnd);
@@ -420,7 +423,7 @@ window.addEventListener('keydown',e=>{
   held.add(k);enableAudio();
   if(k==='Space'||k==='KeyJ'){
     if(count>0){skip();return}
-    if(mouse)mouse.fire=false;input.aim=null;buffer=.15;
+    if(mouse)mouse.fire=false;input.aim=null;tapFire(input);
   }
   if(k==='ShiftLeft'||k==='ShiftRight'||k==='KeyK'){
     if(match.hero.jump)input.leap=true;
@@ -431,8 +434,9 @@ window.addEventListener('keyup',e=>held.delete(e.code));
 window.addEventListener('blur',()=>{reset();pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 window.addEventListener('resize',()=>{
+  if(!size())return;
   if(joy.id!==null)pointerEnd({pointerId:joy.id});
-  size();if(phase==='pause')drawField()
+  if(field&&(phase==='game'||phase==='pause'))drawField()
 });
 document.addEventListener('click',e=>{if(e.target.closest('button:not(.round):not(.audio)')){enableAudio();sound('click')}},true);
 for(const b of all('.audio'))b.onclick=toggleAudio;

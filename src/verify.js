@@ -28,14 +28,19 @@ test('four round bursts, cooldown and progressive reload',()=>{
 });
 test('camera coverage, unboosted travel, shell speed and reach',()=>{
  const s=cameraScale(1920,1080);
- assert.ok(Math.abs(1920/s-33.42)<.01&&Math.abs(1080/s-18.8)<.01);
+ assert.ok(Math.abs(1920/s-33.87)<.01&&Math.abs(1080/s-19.05)<.01);
+ for(const [w,h] of [[918,516],[667,320],[844,390],[932,430],[960,432]]){
+  const k=cameraScale(w,h);
+  assert.ok(Math.abs(h/k-19.05)<.001);
+  assert.ok(Math.abs(1.35*k/h-.071)<.001);
+ }
  const b=fixture(),p=b.hero;p.x=7.5;
  for(let n=0;n<54;n++)b.step({x:0,y:-1});
- assert.ok(Math.abs(p.y-(14.5-4.005))<.0001);
+ assert.ok(Math.abs(p.y-(14.5-3.78))<.0001);
  b.step({shoot:true});const sh=b.shots[0];assert.ok(Math.abs(sh.dy+12.35)<1e-6);
  wait(b,36);assert.equal(b.shots.length,1);assert.ok(p.y-sh.y>8);b.step();assert.equal(b.shots.length,0);
  for(const aspect of [[320,800],[932,430],[1366,768],[3840,960]]){
-  const [x,y]=aspect,s=cameraScale(x,y);assert.ok(x/s<=35.501&&y/s<=25.001);
+  const [x,y]=aspect,s=cameraScale(x,y);assert.ok(x/s<=43.001&&y/s<=25.001);
  }
 });
 test('fire intervals and first reload from empty magazine',()=>{
@@ -149,9 +154,10 @@ test('brick, steel, water and AP collision',()=>{
 });
 test('two close shots open a driveable route through stage 2 starting wall',()=>{
  const b=new Battle(1,993),p=b.hero;b.tanks=[p];
- for(let i=0;i<45;i++)b.step({x:0,y:-1});
+ const advance=d=>{for(let i=0;i<Math.ceil(d/(TUNE.drive*DT));i++)b.step({x:0,y:-1})};
+ advance(3.33);
  assert.ok(p.y>=b.height-6);b.step({shoot:true});wait(b,12);b.step({shoot:true});wait(b,12);
- for(let i=0;i<60;i++)b.step({x:0,y:-1});assert.ok(p.y<b.height-8-R,'stuck at '+p.y);
+ advance(4.45);assert.ok(p.y<b.height-8-R,'stuck at '+p.y);
 });
 test('a point-blank shot widens a one-cell slit, a ranged shot leaves it intact',()=>{
  for(const dir of [0,Math.PI/2,Math.PI,-Math.PI/2]){

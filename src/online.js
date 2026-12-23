@@ -107,7 +107,7 @@ class Friends{
         if(match){this.resetPrediction();toast('已恢复连接')}
       }else if(data.type==='lobby'){
         if(data.mapVersion!==MAP_VERSION){
-          this.disconnect();this.enter('地图版本有变化，请刷新页面后重新建房。');return;
+          this.disconnect();this.enter('对战版本已更新，请刷新页面后重新建房。');return;
         }
         const ended=this.state?.running&&!data.running;
         this.state=data;
@@ -184,16 +184,17 @@ class Friends{
   }
   resetPrediction(){
     this.step=0;this.sentAt=0;this.lastKeys=null;
-    this.moves=[];this.predicted=null;
+    this.moves=[];this.predicted=null;this.stopStep=0;
   }
   apply(f){
     const m=match,now=performance.now();
     if(f.elapsed<m.elapsed)return;
     if(count>0&&f.count<=0){
-      sound('ready');buffer=0;
+      sound('ready');input.taps=0;
       announce(m.hero.team?'红方 · 向下进攻蓝方基地':'蓝方 · 向上进攻红方基地',cream,2.3);
-    }else if(Math.ceil(count)>Math.ceil(f.count)&&count<=3)sound('tick');
-    count=f.count;this.lastPacket=now;
+    }
+    // The room owns the start signal. Animate the camera between countdown packets.
+    count=this.lastPacket==null?f.count:Math.min(count,f.count);this.lastPacket=now;
     m.elapsed=f.elapsed;m.time=120-f.elapsed/60;m.left=Math.ceil(m.time);m.score=f.score;
     f.bases.forEach(([hp,hit],i)=>Object.assign(m.bases[i],{hp,hit}));
     m.open=!!f.open;m.demolition=f.open;
@@ -204,24 +205,30 @@ class Friends{
     m.drops=f.drops;m.boxes=f.boxes;m.loot=f.loot;
     f.tanks.forEach((row,i)=>{
       const t=m.tanks[i],alive=t.hp>0;
-      let x,y,face,fly,ack;
-      [x,y,face,t.angle,t.hp,t.max,t.walk,t.gun,t.ammo,t.reload,t.protect,t.dead,t.reveal,t.ghost,
+      let x,y,face,angle,fly,ack;
+      [x,y,face,angle,t.hp,t.max,t.walk,t.gun,t.ammo,t.reload,t.protect,t.dead,t.reveal,t.ghost,
         t.boost,t.jump,t.fire,t.hit,t.moving,fly,t.kills,t.deaths,t.name,t.human,t.streak,ack]=row;
       t.fly=fly==null?null:{p:fly};
       const fresh=!t.net||!alive||!t.hp;
-      t.net={x,y,face};
+      t.net={x,y,face,angle};
       let goal=t.net;
       if(t.player){
-        // Replay only movement the server has not simulated. This also
-        // holds the stop position while older packets are still in flight.
+        // Replay only movement the server has not simulated.
         const next=ack?ack[0]+f.elapsed-ack[1]:0;
         this.moves=fresh||t.fly?[]:this.moves.filter(v=>v.step>=next);
-        goal=this.predicted={x,y,face};
+        goal=this.predicted={x,y,face,angle};
         for(const v of this.moves){
           m.move(goal,v.dx,v.dy,true);
-          goal.face=v.face;
+          goal.angle=v.angle;
+        }
+        // A late frame collected before the release can still contain an
+        // extra driving tick. Hold the local stop until the server catches up.
+        if(fresh||t.fly||(ack&&ack[0]>=this.stopStep))this.stopStep=0;
+        if(this.stopStep&&len(t.x-x,t.y-y)<1.65){
+          goal.x=t.x;goal.y=t.y;goal.angle=t.angle;
         }
       }
+      t.angle=goal.angle;
       if(fresh||len(t.x-goal.x,t.y-goal.y)>1.65){
         t.x=goal.x;t.y=goal.y;t.face=goal.face;t.prevX=null;
       }
@@ -240,22 +247,33 @@ class Friends{
     syncStatus();
   }
   neutral(){
-    this.lastKeys=null;this.moves=[];
-    if(match?.online)this.send({type:'input',round:match.round,seq:++this.step,x:0,y:0});
+    this.lastKeys=null;this.moves=[];this.stopStep=0;
+    if(match?.online)this.send({type:'input',round:match.round,seq:++this.step,x:0,y:0,cancel:true});
   }
   advance(){
-    if(count>0||this.lastPacket==null)return;
+    if(this.lastPacket==null)return;
+    if(count>0){
+      const prev=Math.ceil(count);
+      count=Math.max(.001,count-DT);
+      if(prev<=3&&Math.ceil(count)<prev)sound('tick');
+      return;
+    }
     const now=performance.now(),age=(now-this.lastPacket)/1000;
     this.step++;
-    const fire=buffer>0;
+    const fire=input.taps>0;
     updateInput();
     const {x,y,aim,assist,leap}=input,repeat=cfg.auto&&!fire&&input.shoot;
     const changed=!this.lastKeys||x!==this.lastKeys.x||y!==this.lastKeys.y||aim!==this.lastKeys.aim||repeat!==this.lastKeys.repeat;
     if(fire||leap||changed||now-this.sentAt>120){
       const packet={type:'input',round:match.round,seq:this.step,x,y,aim,assist,fire:fire&&input.shoot,repeat,jump:leap};
-      if(this.send(packet)){this.lastKeys=packet;this.sentAt=now}
+      if(this.send(packet)){
+        if(x||y)this.stopStep=0;
+        else if(this.lastKeys?.x||this.lastKeys?.y)this.stopStep=this.step;
+        this.lastKeys=packet;this.sentAt=now;
+      }
     }
-    buffer=0;input.leap=false;
+    if(fire)input.taps--;
+    input.leap=false;
     rememberPoses();
     // Predict just the local tracks. Hits, items, collisions and scoring
     // always come from the host simulation, including after a reconnect.
@@ -263,19 +281,19 @@ class Friends{
       const target=t.net;if(!target)continue;
       if(t.player&&t.hp&&!t.fly&&age<.24&&this.predicted){
         const goal=this.predicted;
-        if(len(x,y)>.04){
-          const k=DT*TUNE.drive*(t.boost>0?1.48:1)/Math.max(1,len(x,y));
-          const dx=x*k,dy=y*k,face=aim??Math.atan2(y,x);
-          this.moves.push({step:this.step,dx,dy,face});
+        const drive=driveVector(x,y,t.boost);
+        if(drive||aim!=null){
+          const dx=drive?drive.vx*DT:0,dy=drive?drive.vy*DT:0,angle=aim??drive.dir;
+          this.moves.push({step:this.step,dx,dy,angle});
           if(this.moves.length>36)this.moves.shift();
-          match.move(goal,dx,dy,true);goal.face=face;
+          match.move(goal,dx,dy,true);goal.angle=angle;
           match.move(t,dx,dy,true);
         }
         const nx=t.x+(goal.x-t.x)*.17,ny=t.y+(goal.y-t.y)*.17;
         if(match.clear(nx,ny)){t.x=nx;t.y=ny}
         else{t.x=goal.x;t.y=goal.y}
-        t.angle=aim??goal.face;
-        t.face+=delta(t.face,t.angle)*.57;
+        t.angle=goal.angle;
+        t.face+=delta(t.face,t.angle)*TUNE.turn;
       }else{
         t.x+=(target.x-t.x)*.34;t.y+=(target.y-t.y)*.34;
         t.face+=delta(t.face,target.face)*.44;

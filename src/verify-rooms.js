@@ -54,6 +54,24 @@ test('server runs both sides, AI takes empty and disconnected seats, clients nev
   r.command(back,{type:'start',round:1});assert.equal(r.round,2);
   assert.ok(!r.game.tanks[0].player&&r.game.tanks[3].player);
 });
+test('batched taps, stop, and cancel keep the same speed and cadence for both teams',()=>{
+  const r=new Room(),blue=player(r,'小蓝'),red=player(r,'小红');
+  r.start();r.started=Date.now();
+  const send=(p,body)=>r.command(p,{type:'input',round:1,...body});
+  const tanks=[r.game.tanks[0],r.game.tanks[3]];
+  for(const p of [blue,red])for(let i=0;i<2;i++)send(p,{fire:true,y:p===blue?-1:1});
+  r.tick(r.started+134); // eight 60 Hz ticks
+  assert.deepEqual(tanks.map(t=>t.ammo),[3,3]);
+  r.tick(r.started+151);
+  assert.deepEqual(tanks.map(t=>t.ammo),[2,2]);
+  for(const t of tanks)assert.ok(Math.abs(t.walk-4.2*9/60)<1e-6);
+  for(const p of [blue,red]){send(p,{fire:true});send(p,{cancel:true})}
+  r.tick(r.started+340);
+  for(const t of tanks){
+    assert.ok(Math.abs(t.walk-4.2*9/60)<1e-6);
+    assert.equal(t.ammo,2);
+  }
+});
 test('replacing a connection cannot vacate a reclaimed seat, and abandoned seats expire',()=>{
   const r=new Room(),a=player(r,'灰鲸'),b=player(r,'白鸥');
   const key=a.member.pass,back=player(r,'灰鲸',key);

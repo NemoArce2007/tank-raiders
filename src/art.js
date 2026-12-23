@@ -1,5 +1,5 @@
 /* Hand drawn sprites, lit from the upper left. Native terrain resolution = 24px per cell. */
-const T=24,edge=18;
+const T=24,edge=22;
 const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 function brush(c){
   const r=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(Math.round(x),Math.round(y),w,h)};
