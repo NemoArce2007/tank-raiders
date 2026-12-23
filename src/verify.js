@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),{Battle,STAGES,W,DT,R,GARAGE,TUNE,cameraScale,loadout,experience,profile,recordResult}=require('./battle.js');
 function test(name,run){run();console.log('PASS',name)}
-const fixture=()=>{
- const b=new Battle(0,3881);
+const fixture=(options={})=>{
+ const b=new Battle(0,3881,()=>{},options);
  b.tanks=[b.hero];b.hero.x=14.5;b.hero.y=14.5;b.map.fill('.');return b
 };
 const wait=(b,n)=>{while(n-->0)b.step()};
@@ -105,9 +105,9 @@ test('ordinary and AP projectiles stop at their own range and hit on the last pa
    b.step({shoot:true});wait(b,45);assert.equal(b.map[W*9+14],'b');
  }
 });
-test('fire intervals and first reload from empty magazine',()=>{
+test('tap intervals and optional extended held fire preserve the first reload from empty',()=>{
  for(const repeat of [false,true]){
-  const b=fixture(),times=[];b.emit=e=>{if(e==='shot')times.push(b.elapsed)};
+  const b=fixture({mode:repeat?'extended':'classic'}),times=[];b.emit=e=>{if(e==='shot')times.push(b.elapsed)};
   for(let i=0;i<55;i++)b.step({shoot:true,repeat});
   assert.deepEqual(times,repeat?[1,11,21,31,55]:[1,9,17,25,55])
  }
@@ -152,7 +152,7 @@ test('older saves retain records and XP, the modes save progress separately',()=
  assert.equal(match('classic').hero.reserve,0);assert.equal(cfg.legacy.games,11);
  assert.deepEqual(profile(JSON.parse(JSON.stringify(cfg))),cfg);
 });
-test('no automatic gate, ammo expansion or reload acceleration, including old saves',()=>{
+test('solo training and extended keep four slots, normal reload and both forts through the last 30 seconds',()=>{
  for(const mode of ['classic','extended'])for(const timed of [true,false]){
   const b=new Battle(0,988,()=>{},{mode,timed,vehicle:1,xp:6});
   b.tanks=[b.hero];const initial=b.map.slice();b.elapsed=5340;b.left=31;
@@ -160,9 +160,19 @@ test('no automatic gate, ammo expansion or reload acceleration, including old sa
   b.step({shoot:true});wait(b,53);assert.equal(b.hero.ammo,3);b.step();assert.equal(b.hero.ammo,4);
   for(const left of [30,29,26,20,10,1,0]){
    wait(b,(120-left)*60-b.elapsed);assert.equal(b.left,left);
-   assert.equal(b.open,false);assert.equal(b.hero.ammo,4);assert.deepEqual(b.map,initial);
+   assert.equal(b.open,false);assert.equal(b.capacity,4);assert.equal(b.hero.ammo,4);assert.deepEqual(b.map,initial);
    if(left>0){b.step({shoot:true});wait(b,53);assert.equal(b.hero.ammo,3);b.step();assert.equal(b.hero.ammo,4)}
   }
+ }
+});
+test('the last 30 seconds change neither tap cooldown nor projectile speed in either mode',()=>{
+ for(const online of [false,true])for(const elapsed of [5100,5396,5500]){
+   const b=fixture(online?{seats:['蓝方']}:{}),times=[];
+   b.elapsed=elapsed;b.left=Math.ceil(120-elapsed/60);
+   b.emit=e=>{if(e==='shot')times.push(b.elapsed-elapsed)};
+   for(let i=0;i<25;i++)b.step({shoot:true});
+   assert.deepEqual(times,[1,9,17,25]);
+   assert.ok(b.shots.every(o=>Math.abs(o.dy+12.35)<1e-6));
  }
 });
 test('only mixed defenses allow an early flank attack with normal shells, from both sides',()=>{

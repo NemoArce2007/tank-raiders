@@ -112,6 +112,7 @@ p{font-weight:700;line-height:1.7;margin:.4em 0;font-size:.95em}
 .setting.on{background:#98ec9b;color:#195858;border-color:#2d9864}
 .options{padding-top:.6em;display:flex;gap:.64em;align-items:center;justify-content:center;flex-wrap:wrap}
 .options button{margin:0}
+.options .setting:first-child:nth-last-child(3){grid-column:1/-1}
 .total{display:grid;grid-template-columns:repeat(3,1fr);gap:.8em;margin:0 0 1em}
 .total b{text-align:center;padding:.72em;background:#ffe2a2;border-bottom:3px solid #ebba6b;border-radius:.5em}
 .total strong{display:block;font-size:1.7em;color:#1059ad;font-family:Consolas,monospace}

@@ -159,15 +159,16 @@ function nameplate(t){
   const x=t.drawX*T,y=t.drawY*T-29-(t.fly?Math.sin(t.fly.p*Math.PI)*31:0),me=t.player;
   pip(x,y,me?44:31,4.1,t.hp,t.max,me?'#82f33c':t.team?'#ff5043':'#32d5ff');
   if(me){
-    for(let i=0;i<4;i++){
-      const bx=x-19+i*10;
+    const slots=match.capacity;
+    for(let i=0;i<slots;i++){
+      const bx=x-slots*5+1+i*10;
       bevel(bx,y-12,8,10,2,outline);rect(bx+1,y-5,6,2,'#9e702e');
       if(i<t.ammo){bevel(bx+1,y-11,6,7,1,'#ffdc35');rect(bx+2,y-10,2,4,cream);rect(bx+1,y-5,6,2,'#ff9d20')}
       else if(i===t.ammo)rect(bx+1,y-3-t.reload*8,6,t.reload*8,'#dfac43');
     }
     poly([x-4,y-19,x+4,y-19,x,y-14],outline);poly([x-3,y-18.5,x+3,y-18.5,x,y-15],'#fff55f')
   }else textAt(shortName(t.name),x,y-6.8,9.4,t.team?'#ffede1':'#e2ffff',2.3);
-  if(t.gun)g.drawImage(iconArt[t.gun],x+(me?24:17),y-9,14,15)
+  if(t.gun)g.drawImage(iconArt[t.gun],x+(me?match.capacity*5+4:17),y-9,14,15)
 }
 function drawField(){
   const m=match,p=m.hero,tm=m.elapsed/60,vx=vw/scale/2,vy=vh/scale/2;
@@ -303,7 +304,7 @@ function drawOverlay(tanks){
     const b=m.bases[side];pip(k*137,28,58,9,b.hp,4,side?'#ffa495':'#84efff');
     textAt((m.online&&side===p.team?'我方':side?'红方':'蓝方')+'基地',k*137,18,11,'#fff',2);
   }
-  const urgent=m.left<=10;
+  const urgent=m.roomFinal||m.left<=10;
   bevel(-49,0,98,58,9,outline);bevel(-45,4,90,49,6,urgent?'#892739':'#243d68');
   rect(-40,4,80,2,urgent?'#e16942':'#5a7296');
   textAt(String(m.left),0,30,urgent?39:36,urgent?'#ffec82':'white',1.8,'center','Consolas,monospace');
@@ -337,7 +338,8 @@ function drawOverlay(tanks){
     textAt('战车被击毁',v/2,y-13,17,cream,2);textAt(Math.ceil(p.dead)+' 秒后重返战场',v/2,y+13,22,'#ffda37',2)
   }
   if(count>0||count>-.42&&!m.elapsed){
-    if(count>0)textAt(count>1.68?(m.armored?'钢板护墙  ·  寻找穿甲弹或绿铲':p.team?'右侧黄砖  ·  普通弹可击碎':'左侧黄砖  ·  普通弹可击碎'):'点按开火  ·  四发逐颗装填',v/2,h*.34,22,'#fff',5);
+    const hint=m.online?'点按开火  ·  最后 30 秒六发弹仓':'点按开火  ·  四发逐颗装填';
+    if(count>0)textAt(count>1.68?(m.armored?'钢板护墙  ·  寻找穿甲弹或绿铲':p.team?'右侧黄砖  ·  普通弹可击碎':'左侧黄砖  ·  普通弹可击碎'):hint,v/2,h*.34,22,'#fff',5);
     const label=count>0?Math.ceil(Math.min(count,3)):'出击！';
     const y=h*.48;g.save();g.translate(v/2,y);const s=1+Math.pow(count%1,6)*.35;g.scale(s,s);
     textAt(label,0,6,71,'#c45a21',11);textAt(label,0,0,71,'#ffdf42',7);g.restore()

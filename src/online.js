@@ -195,7 +195,9 @@ class Friends{
     }
     // The room owns the start signal. Animate the camera between countdown packets.
     count=this.lastPacket==null?f.count:Math.min(count,f.count);this.lastPacket=now;
+    const wasFinal=m.roomFinal,firstFrame=!m.hero.net;
     m.elapsed=f.elapsed;m.time=120-f.elapsed/60;m.left=Math.ceil(m.time);m.score=f.score;
+    if(!wasFinal&&m.roomFinal&&!firstFrame)announce('六发弹仓 · 装填加快',cream,1.7);
     f.bases.forEach(([hp,hit],i)=>Object.assign(m.bases[i],{hp,hit}));
     m.open=!!f.open;m.demolition=f.open;
     if(f.holes.length!==m.change){
@@ -263,11 +265,11 @@ class Friends{
     this.step++;
     updateInput();
     const tap=input.taps[0],fire=!!tap&&input.shoot;
-    const {x,y,aim,leap}=input,assist=tap?.assist??input.assist,repeat=cfg.auto&&!fire&&input.shoot;
+    const {x,y,aim,leap}=input,assist=tap?.assist??input.assist;
     const changed=!this.lastKeys||x!==this.lastKeys.x||y!==this.lastKeys.y||aim!==this.lastKeys.aim||
-      assist!==this.lastKeys.assist||repeat!==this.lastKeys.repeat;
+      assist!==this.lastKeys.assist;
     if(fire||leap||changed||now-this.sentAt>120){
-      const packet={type:'input',round:match.round,seq:this.step,x,y,aim,assist,fire,shotAngle:tap?.dir,repeat,jump:leap};
+      const packet={type:'input',round:match.round,seq:this.step,x,y,aim,assist,fire,shotAngle:tap?.dir,jump:leap};
       if(this.send(packet)){
         if(x||y)this.stopStep=0;
         else if(this.lastKeys?.x||this.lastKeys?.y)this.stopStep=this.step;
