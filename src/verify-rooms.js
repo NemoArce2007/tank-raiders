@@ -4,6 +4,7 @@ const http=require('node:http');
 const {WebSocket}=require('ws');
 const {Room,cleanName,validId}=require('./room');
 const {attach}=require('./hub');
+const {MAP_VERSION,W,Battle}=require('./battle');
 
 function player(room,name,pass){
   const p={received:[],send(data){this.received.push(data)}};
@@ -39,7 +40,7 @@ test('server runs both sides, AI takes empty and disconnected seats, clients nev
     r.command(p,{type:'input',round:1,x:.4,y:p===a?-1:1,fire:true,hp:999,team:1});
   }
   r.tick(r.started+180);
-  assert.ok(g.tanks[0].y<31.4&&g.tanks[3].y>1.6);
+  assert.ok(g.tanks[0].y<g.bases[0].y-.1&&g.tanks[3].y>g.bases[1].y+.1);
   assert.deepEqual(g.tanks.map(t=>t.hp),[6,3,3,6,3,3]);
   assert.equal(g.tanks[3].ammo,3);
   assert.ok(g.tanks[4].walk>0);
@@ -67,6 +68,24 @@ test('replacing a connection cannot vacate a reclaimed seat, and abandoned seats
   assert.equal(r.game.tanks.filter(t=>t.player).length,1);
   assert.ok(!JSON.stringify(r.snapshot()).includes(key));
 });
+test('all six room maps use the solo dimensions, spawns, terrain and destruction indices',()=>{
+  for(let level=0;level<6;level++){
+    const r=new Room(),a=player(r,'小蓝');
+    r.command(a,{type:'settings',level});
+    r.command(a,{type:'start',round:0});
+    const local=new Battle(level,1),g=r.game;
+    assert.equal(r.lobby().mapVersion,MAP_VERSION);
+    assert.equal(g.map.length,W*local.height);
+    assert.deepEqual(g.map,local.map);
+    assert.deepEqual(g.bases,local.bases);
+    assert.deepEqual(g.tanks.map(t=>[t.x,t.y]),local.tanks.map(t=>[t.x,t.y]));
+    g.unlock(g.hero);
+    const f=r.snapshot();
+    assert.equal(f.holes.length,40);
+    for(const i of f.holes)local.map[i]='.';
+    assert.deepEqual(g.map,local.map);
+  }
+});
 test('one server clock plays a whole round and returns all clients to the same result',()=>{
   const r=new Room(),a=player(r,'甲'),b=player(r,'乙');r.start();
   for(let time=0;time<=120200&&r.game;time+=150)r.tick(r.started+time);
@@ -85,7 +104,7 @@ test('separate function instances exchange invitations, controls and results thr
     peers.push(s);s.messages=[];
     s.on('message',data=>s.messages.push(JSON.parse(data)));
     await new Promise(resolve=>s.once('open',resolve));
-    s.post=msg=>s.send(JSON.stringify(msg));
+    s.post=msg=>s.send(JSON.stringify({mapVersion:MAP_VERSION,...msg}));
     s.until=async fn=>{
       for(let i=0;i<240;i++){
         const m=s.messages.find(fn);if(m)return m;
@@ -95,7 +114,9 @@ test('separate function instances exchange invitations, controls and results thr
     };
     return s;
   }
-  const a=await open(),b=await open();
+  const a=await open(),b=await open(),stale=await open();
+  stale.post({type:'create',name:'旧版',mapVersion:MAP_VERSION-1});
+  assert.match((await stale.until(m=>m.type==='denied')).reason,/刷新/);
   a.post({type:'create',name:'一'});
   const token=(await a.until(m=>m.type==='welcome')).room;
   b.post({type:'join',room:token,name:'二'});
@@ -111,7 +132,7 @@ test('separate function instances exchange invitations, controls and results thr
   r.started=Date.now();
   b.post({type:'input',y:1,round:1,fire:true});
   await a.until(m=>m.type==='frame'&&m.tanks[3][8]===3);
-  await b.until(m=>m.type==='frame'&&m.tanks[3][1]>1.55);
+  await b.until(m=>m.type==='frame'&&m.tanks[3][1]>r.game.bases[1].y+.1);
   r.game.finish(0,'测试');
   await b.until(m=>m.type==='lobby'&&m.summary?.win===0);
 });
