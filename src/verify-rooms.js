@@ -53,6 +53,20 @@ test('server runs both sides, AI takes empty and disconnected seats, clients nev
   r.command(back,{type:'start',round:1});assert.equal(r.round,2);
   assert.ok(!r.game.tanks[0].player&&r.game.tanks[3].player);
 });
+test('replacing a connection cannot vacate a reclaimed seat, and abandoned seats expire',()=>{
+  const r=new Room(),a=player(r,'灰鲸'),b=player(r,'白鸥');
+  const key=a.member.pass,back=player(r,'灰鲸',key);
+  assert.equal(a.received.at(-1).type,'denied');
+  r.detach(a);
+  assert.equal(r.host.peer,back);
+  assert.equal(r.members.length,2);
+  r.detach(b);
+  r.tick(Date.now()+16000);
+  assert.equal(r.members.length,1);
+  r.start();
+  assert.equal(r.game.tanks.filter(t=>t.player).length,1);
+  assert.ok(!JSON.stringify(r.snapshot()).includes(key));
+});
 test('one server clock plays a whole round and returns all clients to the same result',()=>{
   const r=new Room(),a=player(r,'甲'),b=player(r,'乙');r.start();
   for(let time=0;time<=120200&&r.game;time+=150)r.tick(r.started+time);
@@ -87,9 +101,13 @@ test('separate function instances exchange invitations, controls and results thr
   b.post({type:'join',room:token,name:'二'});
   const seat=(await b.until(m=>m.type==='welcome')).seat;
   assert.equal(seat,3);
+  const r=hosts[0].rooms.get(token);
+  const extra=[player(r,'三'),player(r,'四'),player(r,'五')];
+  b.post({type:'team',team:0});
+  await b.until(m=>m.type==='notice'&&m.reason.includes('满'));
+  for(const p of extra)r.detach(p,true);
   a.post({type:'start',round:0});
   await b.until(m=>m.type==='frame');
-  const r=hosts[0].rooms.get(token);
   r.started=Date.now();
   b.post({type:'input',y:1,round:1,fire:true});
   await a.until(m=>m.type==='frame'&&m.tanks[3][8]===3);

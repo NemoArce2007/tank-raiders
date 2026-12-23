@@ -49,7 +49,7 @@ function updateArt(){
   for(const t of tags){t.life-=DT;t.y-=DT*1.65}
   for(const t of tracks)t.life-=DT;
   particles=particles.filter(o=>o.life>0);tags=tags.filter(o=>o.life>0);tracks=tracks.filter(t=>t.life>0);
-  for(const t of match.tanks)if(t.hp&&!t.fly&&t.moving&&match.visible(t,0)&&match.elapsed%4===0){
+  for(const t of match.tanks)if(t.hp&&!t.fly&&t.moving&&match.visible(t,match.hero.team)&&match.elapsed%4===0){
     tracks.push({x:t.x,y:t.y,a:t.face,life:1.5});
     if(t.boost>0||Math.random()>.57)fx({x:t.x-Math.cos(t.face)*.7,y:t.y-Math.sin(t.face)*.7},t.boost>0?['#80ffff','#49ceef']:['#fff2c4','#ecce89'],2,.75,.28,.22,1);
   }
@@ -60,6 +60,9 @@ function updateArt(){
   if(streak&&(streak.life-=DT)<0)streak=null;
 }
 function announce(str,col='#ffdc49',life=2){alert={str,col,life,max:life}}
+function shortName(s,max=5){
+  const chars=Array.from(s);return chars.length>max?chars.slice(0,max).join('')+'…':s;
+}
 function onEvent(e,o){
   const p=match.hero;
   const here=dist(o,p)<12;
@@ -72,7 +75,7 @@ function onEvent(e,o){
     case 'hit':
       if(o.o.player){shake=5;pulse=.6;sound('hurt')}
       else if(o.killer===p){sound('hit')}
-      if(o.o.base){announce(o.o.team?'击中敌方基地！':'我方基地遭到攻击！',o.o.team?'#ffdc49':'#ff8773',1.4);sound('alarm');enemyFlare=1}
+      if(o.o.base){announce(o.o.team!==p.team?'击中敌方基地！':'我方基地遭到攻击！',o.o.team!==p.team?'#ffdc49':'#ff8773',1.4);sound('alarm');enemyFlare=1}
       fx(o.o,['#fff4ab','#ff762e','#fff'],8,3,.23,.22);if(o.o.hp)pop(o.o,'−'+o.n,o.o.player?'#ff9885':'#fff4bb');break;
     case 'debris':
       fx(o,o.gold?['#ffc42d','#fff08a','#be6215']:o.brick?['#dc5825','#ffac4f','#922b26']:['#506184','#d1d8d6','#91b0bf'],9,3,.49,.28);
@@ -88,7 +91,7 @@ function onEvent(e,o){
     case 'kill':
       chat.unshift({a:o.killer,b:o.o,life:3.3});chat.length=Math.min(chat.length,3);
       if(o.killer===p){
-        const n=p.streak;streak={life:1.6,str:n===1?'击毁 '+o.o.name:n+' 连击！',sub:n>=8?'势不可挡':n>=5?'火力全开':n>=3?'连战连捷':''};sound('kill')
+        const n=p.streak;streak={life:1.6,str:n===1?'击毁 '+shortName(o.o.name):n+' 连击！',sub:n>=8?'势不可挡':n>=5?'火力全开':n>=3?'连战连捷':''};sound('kill')
       }break;
     case 'spawn':ring(o,1.7,'#cdfbff');if(o.player)sound('ready');break;
     case 'heal':pop(o,'+1','#67ff9b');break;
@@ -96,7 +99,7 @@ function onEvent(e,o){
     case 'item':pop(o,KIT[o.type][0],'#ffe355');if(o.t.player)sound('coin');break;
     case 'jump':if(here)sound('jump');break;
     case 'blast':ring(o,4.2,'#85ffff');if(here){shake=6;sound('boom')}break;
-    case 'open':announce(o.name+'拾取绿铲 · 双方护墙已拆除','#bdff80',2.8);sound('alarm');break;
+    case 'open':announce(shortName(o.name)+'拾取绿铲 · 双方护墙已拆除','#bdff80',2.8);sound('alarm');break;
     case 'supply':announce('空投来袭 · 避开红圈','#a8ffff',1.8);sound('supply');break;
     case 'land':fx(o,['#ffe8b1','#cd9260'],14,4,.4,.29);if(here)sound('land');break;
     case 'tick':sound('tick');break;
@@ -126,11 +129,11 @@ function drawTank(t){
   const faded=(match.map[index(t.x,t.y)]==='g'||t.ghost>0)&&!t.reveal&&!t.fly;
   g.save();g.translate(x,y);
   g.scale(.9,.9);g.save();g.translate(1,5);g.rotate(t.drawFace+Math.PI/2);
-  if(!t.ghost||!t.team||t.reveal)bevel(-17,-16,35,36,4,'#4825315c');g.restore();
+  if(!t.ghost||t.team===match.hero.team||t.reveal)bevel(-17,-16,35,36,4,'#4825315c');g.restore();
   if(me){circle(0,0,22,'#85551e77',2.7);circle(0,0,22,'#fff591',1.6)}
   g.translate(0,-z*25-2);g.scale(1+z*.25,1+z*.25);g.rotate(t.drawFace+Math.PI/2);
-  const spr=sprites['tank'+(me?match.kit.color:t.team?1:2)+t.gun+Math.floor(t.walk*5%3)+(t.fire>.05?1:0)];
-  if(faded)g.globalAlpha=t.team&&!match.visible(t,0) ? .13 : .43;
+  const spr=sprites['tank'+(me&&!t.team?match.kit.color:t.team?1:2)+t.gun+Math.floor(t.walk*5%3)+(t.fire>.05?1:0)];
+  if(faded)g.globalAlpha=!match.visible(t,match.hero.team) ? .13 : .43;
   g.drawImage(spr,-24,-29);
   if(t.hit>.065){g.globalAlpha=.65;bevel(-17,-17,34,34,6,'#fff1c4')}
   if(t.fire>.064)poly([0,-41,2,-34,8,-34,4,-29,12,-25,3,-24,0,-19,-6,-24,-11,-29,-5,-30,-6,-36,-2,-33],'#ffff9c');
@@ -148,7 +151,7 @@ function nameplate(t){
       else if(i===t.ammo)rect(bx+1,y-3-t.reload*8,6,t.reload*8,'#dfac43');
     }
     poly([x-4,y-19,x+4,y-19,x,y-14],outline);poly([x-3,y-18.5,x+3,y-18.5,x,y-15],'#fff55f')
-  }else textAt(t.name,x,y-6.8,9.4,t.team?'#ffede1':'#e2ffff',2.3);
+  }else textAt(shortName(t.name),x,y-6.8,9.4,t.team?'#ffede1':'#e2ffff',2.3);
   if(t.gun)g.drawImage(iconArt[t.gun],x+(me?24:17),y-9,14,15)
 }
 function drawField(){
@@ -158,7 +161,8 @@ function drawField(){
   let tx=p.drawX,ty=p.drawY;
   if(count>0){
     const t=clip((3.25-count)/1.52,0,1),a=t*t*(3-2*t);
-    tx=CX+(p.x-CX)*a;ty=1.5+a*(p.y-1.5);
+    const target=m.bases[1-p.team].y;
+    tx=CX+(p.x-CX)*a;ty=target+a*(p.y-target);
   }
   if(phase!=='pause'){cam.x=tx;cam.y=ty}
   g.setTransform(dpr,0,0,dpr,0,0);g.imageSmoothingEnabled=false;
@@ -202,7 +206,7 @@ function drawField(){
     const x=h.x*T,y=h.y*T;g.drawImage(sprites.hq[h.team],x-32,y-41);
     if(h.hit)circle(x,y,31,'#fff57988');
     pip(x,y-39,49,5,h.hp,4,h.team?'#ff4d3e':'#3ebfff');
-    textAt(h.team?'敌方基地':'我方基地',x,y-48,10,h.team?'#ffddd2':'#d2f7ff',3);
+    textAt(h.team!==p.team?'敌方基地':'我方基地',x,y-48,10,h.team?'#ffddd2':'#d2f7ff',3);
   }
   for(const o of m.loot){
     const x=o.x*T,y=o.y*T;if(o.life<3&&Math.cos(o.life*13)>.3)continue;
@@ -226,9 +230,9 @@ function drawField(){
       pip(x,y-31,35,3,z.hp,4,'#ffdf64')
     }
   }
-  const tanks=m.tanks.filter(t=>t.hp&&m.visible(t,0)).sort((a,b)=>(a.fly?100:a.y)-(b.fly?100:b.y));
+  const tanks=m.tanks.filter(t=>t.hp&&m.visible(t,p.team)).sort((a,b)=>(a.fly?100:a.y)-(b.fly?100:b.y));
   // A cloaked opponent has a faint hull, without a name, radar dot or aim lock.
-  for(const t of m.tanks)if(t.hp&&t.team&&t.ghost>0&&!offscreen(t)&&!m.visible(t,0)&&m.map[index(t.x,t.y)]!=='g')drawTank(t);
+  for(const t of m.tanks)if(t.hp&&t.team!==p.team&&t.ghost>0&&!offscreen(t)&&!m.visible(t,p.team)&&m.map[index(t.x,t.y)]!=='g')drawTank(t);
   for(const t of tanks)if(!offscreen(t))drawTank(t);
   for(const b of m.shots){
     if(offscreen(b))continue;
@@ -279,7 +283,7 @@ function drawOverlay(tanks){
     g.restore();
     textAt(m.score[side],k*76,26,29,'white',3,'center','Arial Black,Arial,sans-serif');
     const b=m.bases[side];pip(k*137,28,58,9,b.hp,4,side?'#ffa495':'#84efff');
-    textAt(side?'红方基地':'蓝方基地',k*137,18,11,'#fff',2);
+    textAt((m.online&&side===p.team?'我方':side?'红方':'蓝方')+'基地',k*137,18,11,'#fff',2);
   }
   const urgent=m.left<=10;
   bevel(-49,0,98,58,9,outline);bevel(-45,4,90,49,6,urgent?'#892739':'#243d68');
@@ -289,8 +293,8 @@ function drawOverlay(tanks){
   if(!sm)for(let i=0;i<chat.length;i++){
     const {a,b,life}=chat[i];g.globalAlpha=Math.min(1,life*2);
     const y=92+i*28;
-    bevel(17,y-13,142,25,4,'#142747c9');textAt(a?a.name:'空投',49,y,15,a?a.team?'#ff9c87':'#95eaff':'#ffd675',1);
-    textAt('➜',88,y,19,'#ffdc49',1);textAt(b.name,128,y,15,b.team?'#ff9c87':'#95eaff',1);
+    bevel(17,y-13,142,25,4,'#142747c9');textAt(a?shortName(a.name,3):'空投',49,y,15,a?a.team?'#ff9c87':'#95eaff':'#ffd675',1);
+    textAt('➜',88,y,19,'#ffdc49',1);textAt(shortName(b.name,3),128,y,15,b.team?'#ff9c87':'#95eaff',1);
   }
   g.globalAlpha=1;
   if(streak&&!sm){textAt(streak.str,88,201,23,'#ffdc41',5);textAt(streak.sub,88,227,17,cream,4)}
@@ -315,7 +319,7 @@ function drawOverlay(tanks){
     textAt('战车被击毁',v/2,y-13,17,cream,2);textAt(Math.ceil(p.dead)+' 秒后重返战场',v/2,y+13,22,'#ffda37',2)
   }
   if(count>0||count>-.42&&!m.elapsed){
-    if(count>0)textAt(count>1.68?'左侧黄砖  ·  普通弹可击碎':'点按开火  ·  四发逐颗装填',v/2,h*.34,22,'#fff',5);
+    if(count>0)textAt(count>1.68?(p.team?'右侧黄砖  ·  普通弹可击碎':'左侧黄砖  ·  普通弹可击碎'):'点按开火  ·  四发逐颗装填',v/2,h*.34,22,'#fff',5);
     const label=count>0?Math.ceil(Math.min(count,3)):'出击！';
     const y=h*.48;g.save();g.translate(v/2,y);const s=1+Math.pow(count%1,6)*.35;g.scale(s,s);
     textAt(label,0,6,71,'#c45a21',11);textAt(label,0,0,71,'#ffdf42',7);g.restore()

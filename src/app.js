@@ -5,6 +5,7 @@ try{saved=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem(PREVIOUS)||
 const cfg=profile(saved);
 let keep=true;
 function save(){try{localStorage.setItem(KEY,JSON.stringify(cfg));keep=true}catch(e){keep=false}}
+let roomPlay=null;
 let phase='home',match=null,scene='',count=0,stage=cfg.classic.level,frameDelta=0,bonus=0,lastFrame=0,acc=0,pending=null;
 const held=new Set(),input={x:0,y:0,aim:null,shoot:false,leap:false},joy={id:null,x:0,y:0,dx:0,dy:0},fingers=new Set();
 let buffer=0,mouse=null,touch=matchMedia('(pointer:coarse)').matches||innerHeight>innerWidth;
@@ -93,6 +94,8 @@ function hideDialog(){
   scene='';show('overlay',false);$('arena').inert=false;$('lobby').inert=false;document.activeElement?.blur();
 }
 function home(){
+  if(roomPlay){roomPlay.disconnect();roomPlay=null}
+  $('pause').setAttribute('aria-label','暂停');$('pause').title='暂停 Esc';
   reset();hideDialog();phase='home';match=null;field=null;loopStop();
   show('arena',false);show('lobby',true);setLevel();settingIcons();difficultyBar('classic','trainingDifficulty');
 }
@@ -132,7 +135,7 @@ function start(l=cfg.classic.level,mode='classic'){
 }
 function pause(){
   if(phase!=='game'||match?.result)return;
-  reset();phase='pause';showPause()
+  reset();roomPlay?.neutral();phase='pause';showPause()
 }
 function resume(){
   if(phase!=='pause')return;
@@ -144,7 +147,8 @@ function resume(){
 function dismissDialog(){
   if(!scene)return;
   if(phase==='pause')resume();
-  else if(phase==='end')home();
+  else if(scene==='roomEnd')roomPlay.lobby();
+  else if(phase==='end'||roomPlay)home();
   else hideDialog();
 }
 function previousDialog(){
@@ -236,7 +240,8 @@ function help(tab=0){
     rule('突击','拾取闪电道具后才会出现突击键。按 K、Shift 或点闪电发动突击。')+
     rule('模式','人机训练固定六格耐久、四发普通弹，电脑三格。选车与升级只在「扩展玩法」中生效。')+
     rule('快捷键','Esc 或 P 暂停，M 切换音效，F 切换全屏。开局按空格跳过倒数。')+options();
-  if(tab===1)desc=rule('攻防','你和两名电脑队友组成蓝方。每局 120 秒，往地图上方进攻，先打掉对方基地的四格耐久即可获胜。')+
+  if(tab===1)desc=rule('联机','房主复制邀请链接发给好友，最多六人。蓝方向上进攻，红方向下进攻。联机时打开菜单，对战会继续。')+
+    rule('人机','你和两名电脑队友组成蓝方。每局 120 秒，往地图上方进攻，先打掉对方基地的四格耐久即可获胜。')+
     rule('计分','时间到时比较击毁数，同分时首杀方胜。双方都没有击毁记录则平局。战车被毁后 5 秒复活。')+
     rule('地形','砖墙打碎后可能掉落道具。钢板需要穿甲弹。躲进草丛可隐蔽，近身或开火会暴露。加速带可短暂提速。')+
     rule('空投','剩余 100、70、40、20 秒时小心红圈。空投能砸毁坦克，打掉箱子四格耐久，再开车拾取道具。')+
@@ -250,17 +255,20 @@ function help(tab=0){
   if(tab===2)for(const [k,v] of Object.entries(iconArt))$('badge'+k).append(v);
   bindOptions()
 }
-function scores(){
-  return '<div class="score">'+[0,1].map(k=>
-    '<div class="team '+(k?'reds':'')+'"><h3>'+(k?'红方':'蓝方')+'<strong>'+match.score[k]+'</strong></h3><div><b>队员</b><b>击毁</b><b>阵亡</b></div>'+
-    match.tanks.filter(t=>t.team===k).sort((a,b)=>b.kills-a.kills||a.deaths-b.deaths).map(t=>'<div class="'+(t.player?'mine':'')+'"><b>'+t.name+'</b><b>'+t.kills+'</b><b>'+t.deaths+'</b></div>').join('')+'</div>').join('')+'</div>';
+function escapeText(value){
+  return String(value).replace(/[&<>]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[x]));
 }
-function modeLabel(){return (match.extended?'扩展 · '+match.kit.name+' Lv.'+match.kit.lv:'人机训练 · 120 秒')+' · '+match.enemy.name}
+function scores(board=match){
+  return '<div class="score">'+[0,1].map(k=>
+    '<div class="team '+(k?'reds':'')+'"><h3>'+(k?'红方':'蓝方')+'<strong>'+board.score[k]+'</strong></h3><div><b>队员</b><b>击毁</b><b>阵亡</b></div>'+
+    board.tanks.filter(t=>t.team===k).sort((a,b)=>b.kills-a.kills||a.deaths-b.deaths).map(t=>'<div class="'+(t.player?'mine':'')+'"><b>'+escapeText(t.name)+'</b><b>'+t.kills+'</b><b>'+t.deaths+'</b></div>').join('')+'</div>').join('')+'</div>';
+}
+function modeLabel(){return (match.online?(match.hero.team?'联机 · 红方 ↓':'联机 · 蓝方 ↑'):match.extended?'扩展 · '+match.kit.name+' Lv.'+match.kit.lv:'人机训练 · 120 秒')+' · '+match.enemy.name}
 function showPause(){
   const d=match.demolition;
-  const event=d?'<p class="c sub">剩 '+d.left+' 秒时，'+(d.team?'红方':'蓝方')+'「'+d.name+'」拾取绿色铲子，双方护墙已拆除。</p>':'';
-  dialog('pause','战斗暂停',scores()+'<p class="c">'+modeLabel()+'<br>第 '+pad(stage+1)+' 关 '+STAGES[stage][0]+' · '+STAGES[stage][2]+'</p>'+event+options(),
-    [['返回营地',home,'blue'],['作战手册',()=>help(),'blue'],['继续战斗',resume]]);
+  const event=d?'<p class="c sub">剩 '+d.left+' 秒时，'+(d.team?'红方':'蓝方')+'「'+escapeText(d.name)+'」拾取绿色铲子，双方护墙已拆除。</p>':'';
+  dialog('pause',match.online?'对局进行中':'战斗暂停',scores()+'<p class="c">'+modeLabel()+'<br>第 '+pad(stage+1)+' 关 '+STAGES[stage][0]+ (match.online?'':' · '+STAGES[stage][2])+'</p>'+event+options(),
+    [[match.online?'退出房间':'返回营地',home,'blue'],['作战手册',()=>help(),'blue'],['继续战斗',resume]]);
   bindOptions()
 }
 function end(){
@@ -307,6 +315,7 @@ function syncStatus(){
   show('jump',p.jump&&p.hp>0)
 }
 function simulation(){
+  if(match.online){roomPlay.advance();return}
   if(count>0){
     const prev=Math.ceil(count);count-=DT;
     if(Math.ceil(count)!==prev&&prev<=3)sound(count<=0?'ready':'tick');
@@ -330,7 +339,7 @@ function frame(now){
   drawField();if(phase==='game')requestId=requestAnimationFrame(frame)
 }
 function skip(){
-  if(count<=0)return;
+  if(match.online||count<=0)return;
   count=.01;cam.x=match.hero.x;cam.y=match.hero.y;
 }
 function startStick(e){
@@ -396,6 +405,7 @@ for(const event of ['pointerup','pointercancel','lostpointercapture'])window.add
 window.addEventListener('keydown',e=>{
   if(e.altKey||e.metaKey||e.ctrlKey)return;
   const k=e.code;
+  if(e.isComposing||k!=='Escape'&&['INPUT','SELECT'].includes(e.target?.tagName))return;
   if((k==='Space'||k==='Enter')&&e.target instanceof HTMLButtonElement&&phase!=='game')return;
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Escape','Enter'].includes(k))e.preventDefault();
   if(e.repeat)return;

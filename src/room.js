@@ -128,7 +128,7 @@ class Room{
       holes:this.holes,loot:g.loot,boxes:g.boxes,drops:g.drops,
       tanks:g.tanks.map(t=>[short(t.x),short(t.y),short(t.face),short(t.angle),t.hp,t.max,short(t.walk),
         t.gun,t.ammo,short(t.reload),short(t.protect),short(t.dead),short(t.reveal),short(t.ghost),short(t.boost),
-        +t.jump,short(t.fire),short(t.hit),+t.moving,t.fly?short(t.fly.p):null,t.kills,t.deaths,t.name,+t.player]),
+        +t.jump,short(t.fire),short(t.hit),+t.moving,t.fly?short(t.fly.p):null,t.kills,t.deaths,t.name,+t.player,t.streak]),
       shots:g.shots.map(b=>[short(b.x),short(b.y),short(b.dir),b.kind,b.t.id]),events:this.events};
   }
   tick(now=Date.now()){

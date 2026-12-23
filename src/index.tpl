@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#08224d">
-<title>坦克奇兵 · 3V3 人机闯关</title>
+<title>坦克奇兵 · 3V3 好友联机与人机训练</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231272f2'/%3E%3Cpath fill='gold' d='M12 2l3 7 7 .5-5.5 5 1 7L12 18 6 21.5 7 14 2 9.5 9 9Z'/%3E%3C/svg%3E">
 <style>@@CSS@@
 </style>
@@ -16,6 +16,7 @@
 <symbol id="full" viewBox="0 0 24 24"><path d="M2 2h8v3H5v5H2ZM14 2h8v8h-3V5h-5ZM2 14h3v5h5v3H2ZM14 19h5v-5h3v8h-8Z"/></symbol>
 <symbol id="help" viewBox="0 0 24 24"><path d="M4 7V5h2V3h2V2h8v1h2v2h2v6h-2v2h-3v2h-1v2h-4v-4h2v-2h3V9h1V7h-2V6h-4v1H8v2H4ZM10 19h4v4h-4z"/></symbol>
 <symbol id="medal" viewBox="0 0 24 24"><path d="M1 3h22v7h-2v2h-3v2H6v-2H3v-2H1Z" fill="#ff9e16"/><path d="M3 5h18v4h-2v1H5V9H3Z" fill="#163568"/><path d="M6 2h12v10h-2v2h-2v4h4v2h2v2H4v-2h2v-2h4v-4H8v-2H6Z" fill="#ffd12d"/><path d="M8 3h3v8H8ZM6 19h10v1H6Z" fill="#fff8aa"/><path d="M16 4h2v8h-2v2h-2v3h-2v-4h2v-2h2ZM4 21h16v1H4Z" fill="#f08322"/></symbol>
+<symbol id="crew" viewBox="0 0 24 24"><path d="M6 3h5v2h2v5h-2v2H6v-2H4V5h2ZM4 13h9v2h2v2h2v5H0v-5h2v-2h2ZM15 5h4v1h2v5h-2v1h-4ZM16 14h5v2h2v2h1v4h-5v-6h-3Z"/></symbol>
 <symbol id="go" viewBox="0 0 24 24"><path d="M4 2h3v2h4v2h3v2h3v2h4v4h-4v2h-3v2h-3v2H7v2H4Z"/></symbol>
 <symbol id="map" viewBox="0 0 24 24"><path d="m1 6 7-4v16l-7 4ZM9 2l6 4v16l-6-4ZM16 6l7-4v16l-7 4Z" fill="#fff1bd"/><path d="m9 2 6 4v16l-6-4Z" fill="#ffb93b"/><path d="M16 6h5v5h-5zM2 14h5v4H2z" fill="#75d95f"/><path d="m4 11 3 1 2-1 4 3 5-2" fill="none" stroke="#dc5639" stroke-width="2" stroke-dasharray="2 1"/></symbol>
 <symbol id="next" viewBox="0 0 24 24"><path d="M6 2h5v3h3v3h3v3h3v3h-3v3h-3v3h-3v2H6v-4h3v-3h3v-3H9V9H6z"/></symbol>
@@ -39,9 +40,12 @@
     </div>
   </div>
   <section class="hero">
-    <h1 aria-label="坦克奇兵 3V3 人机闯关">@@LOGO@@</h1>
+    <h1 aria-label="坦克奇兵 3V3 海岛攻防">@@LOGO@@</h1>
     <div class="cta">
+      <div class="launch">
       <button id="start" class="yellow"><svg><use href="#go"/></svg><span>人机训练<small>2018　·　120 秒</small></span></button>
+      <button id="friends" class="blue"><svg><use href="#crew"/></svg><span>好友联机<small>3V3　·　邀请入队</small></span></button>
+      </div>
       <button id="choose" class="blue"><svg><use href="#map"/></svg><span id="current"></span><svg><use href="#next"/></svg></button>
       <div class="switcher" id="trainingDifficulty" role="group" aria-label="人机难度"></div>
     </div>
@@ -71,5 +75,6 @@
 @@TERRAIN@@
 @@DRAW@@
 @@APP@@
+@@ONLINE@@
 </script>
 </body></html>
