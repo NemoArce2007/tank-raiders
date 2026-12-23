@@ -1,8 +1,8 @@
 /* 坦克奇兵 · 岛屿战役
    All positions use terrain cells. 60 Hz fixed-step rules are independent of the canvas. */
 'use strict';
-// Bump when terrain indices or movement prediction become incompatible.
-const MAP_VERSION=3,W=26,CX=W/2,TAU=Math.PI*2,R=.635,DT=1/60;
+// Bump when terrain, controls or prediction become incompatible.
+const MAP_VERSION=4,W=26,CX=W/2,TAU=Math.PI*2,R=.635,DT=1/60;
 const clip=(n,a,b)=>Math.max(a,Math.min(n,b)),sq=n=>n*n,len=Math.hypot,
       dist=(a,b)=>len(a.x-b.x,a.y-b.y),aim=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x),
       delta=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a)),index=(x,y)=>Math.floor(y)*W+Math.floor(x),
@@ -35,7 +35,8 @@ const DIFFICULTIES={
 };
 const difficultyOf=value=>typeof value==='string'&&Object.hasOwn(DIFFICULTIES,value)?value:'normal';
 // Time is in seconds and distances are measured in individual brick widths.
-const TUNE={drive:4.2,turn:.78,shell:12.35,ap:14,reach:8.15,tap:.13,repeat:.16,reload:.90};
+const TUNE={drive:4.2,shell:12.35,ap:14,muzzle:.50,reach:8.1,apReach:9.2,halfCone:11*Math.PI/180,
+            tap:.13,repeat:.16,reload:.90};
 function cameraScale(w,h){
   // Keep the same forward visibility on 16:9 and wide landscape phones.
   return Math.max(w/43,h/25,Math.min(w/29.2,h/19.05));
@@ -47,13 +48,28 @@ function driveVector(x,y,boost){
   const k=TUNE.drive*(boost>0?1.48:1)/Math.max(1,d);
   return {vx:x*k,vy:y*k,dir:Math.atan2(y,x)};
 }
-// Keep a second press when a browser frame or network batch delivers two taps.
-// Cooldown, magazine and reload remain part of the battle simulation.
-function tapFire(c){c.taps=Math.min(2,(c.taps||0)+1)}
+// Ease small thumb adjustments. A sharp turn must face the new lane immediately.
+function driverFace(face,angle){
+  const d=delta(face,angle);
+  return angle-d*.14*Math.max(0,1-Math.abs(d)/(Math.PI/2));
+}
+// Record each press even if a second turn arrives before the next tick.
+// Only the heading is buffered. The simulation chooses a target at launch.
+function tapFire(c,facing,dir=c.aim??driveVector(c.x||0,c.y||0,0)?.dir??facing){
+  c.taps??=[];
+  if(c.taps.length<2)c.taps.push({dir,assist:c.assist!==false&&c.aim==null});
+}
 function finishInput(c,t){
   c.leap=false;
-  if(!t.hp||t.fly||!t.ammo)c.taps=0;
-  else if(c.taps&&t.fired)c.taps--;
+  if(!c.taps?.length)return;
+  if(!t.hp||t.fly||!t.ammo)c.taps.length=0;
+  else if(t.fired)c.taps.shift();
+}
+// Both the simulation and the room renderer stop at the last partial step.
+function advanceShell(b){
+  const dt=Math.min(DT,b.life);
+  b.x+=b.dx*dt;b.y+=b.dy*dt;b.life-=dt;
+  return b.life>1e-9;
 }
 const GARAGE=[
   {name:'标准型',color:0,hp:6,speed:1,gun:'',hint:'六格耐久，普通炮。靠走位和战场补给取胜。'},
@@ -165,6 +181,16 @@ function makeMap(level){
   return cells;
 }
 const solid=c=>'bshf~'.includes(c),hard=c=>c==='s'||c==='h',brick=c=>c==='b'||c==='f';
+const hitsBox=(x,y,o)=>Math.abs(x-o.x)<.82&&Math.abs(y-o.y)<.82;
+// Step back to the face the shell actually entered. With oblique fire that
+// face can differ from the dominant axis of travel.
+function adjacentPlate(b,i){
+  const x=b.x%1,y=b.y%1;
+  const entered=(u,v)=>Math.abs(v)<1e-9?Infinity:(v>0?u:1-u)/Math.abs(v);
+  const tx=entered(x,b.dx),ty=entered(y,b.dy),side=tx<ty?y-b.dy*tx:x-b.dx*ty;
+  if(side>.32&&side<.68)return -1;
+  return i+(tx<ty?W:1)*(side<.5?-1:1);
+}
 const inside=(x,y,height,r=0)=>x>=r&&x<W-r&&y>=r&&y<height-r;
 const touches=(x,y,i,j,r)=>sq(x-clip(x,i,i+1))+sq(y-clip(y,j,j+1))<r*r;
 class Battle{
@@ -256,12 +282,29 @@ class Battle{
     }
     return !this.boxes.some(q=>q!==b&&dist(a,q)<d-.3&&Math.abs(delta(aim(a,b),aim(a,q)))<Math.atan2(.73,dist(a,q)));
   }
+  // Bots can deliberately shoot cover. Player assist must never pull towards
+  // something behind it, even with AP, which stops at the first plate.
+  clearAim(t,o,dir,distance){
+    const dx=Math.cos(dir),dy=Math.sin(dir),step=(t.gun==='ap'?TUNE.ap:TUNE.shell)*DT;
+    for(let s=TUNE.muzzle+step;s<distance;s+=step){
+      const x=t.x+dx*s,y=t.y+dy*s,c=this.map[index(x,y)];
+      if(hard(c)||brick(c)||this.boxes.some(q=>q!==o&&hitsBox(x,y,q)))return false;
+    }
+    return true;
+  }
   guided(t,angle){
-    let best=.201,answer=angle;
-    for(const o of [...this.tanks,...this.bases,...this.boxes]){
-      if(!o.hp||o.team===t.team||o.fly||dist(o,t)>TUNE.reach+.4||(o.ai&&!this.visible(o,t.team)))continue;
-      const dir=aim(t,o),diff=Math.abs(delta(angle,dir))+.002*dist(o,t);
-      if(diff<best&&this.line(t,o,t.gun==='ap',o.base)){best=diff;answer=dir}
+    let answer=angle,best=Infinity,nearest=Infinity;
+    for(const group of [this.tanks,this.bases,this.boxes]){
+      for(const o of group){
+        if(!o.hp||o.team===t.team||o.fly||o.protect>0||o.ai&&!this.visible(o,t.team))continue;
+        const d=dist(t,o);
+        if(d>TUNE.reach+1e-9)continue;
+        const dir=aim(t,o),diff=Math.abs(delta(angle,dir));
+        if(diff>TUNE.halfCone+1e-9||diff>best+1e-9)continue;
+        if(Math.abs(diff-best)<1e-9&&d>=nearest)continue;
+        if(this.clearAim(t,o,dir,d)){answer=dir;best=diff;nearest=d}
+      }
+      if(best<Infinity)break;
     }
     return answer;
   }
@@ -517,13 +560,14 @@ class Battle{
   fire(t,dir,repeat=false){
     if(!t.hp||t.cd>0||t.ammo<=0||t.fly)return;
     t.ammo--;t.fired=true;t.cd=t.player?(repeat?TUNE.repeat:TUNE.tap):.15;t.reveal=1.05;t.fire=.125;
+    t.fireDir=dir;
     const multi=t.gun==='spread'||t.gun==='repair';
-    for(const off of multi?[-.22,0,.22]:[0])this.shell(t,dir+off,t.gun,TUNE.reach);
+    for(const off of multi?[-.22,0,.22]:[0])this.shell(t,dir+off,t.gun,t.gun==='ap'?TUNE.apReach:TUNE.reach);
     if(t.reserve>0&&--t.reserve===0)t.gun='';
     this.emit('shot',t);
   }
   shell(t,dir,kind,range){
-    const ap=kind==='ap',v=ap?TUNE.ap:TUNE.shell,offset=.50;
+    const ap=kind==='ap',v=ap?TUNE.ap:TUNE.shell,offset=TUNE.muzzle;
     this.shots.push({x:t.x+offset*Math.cos(dir),y:t.y+offset*Math.sin(dir),dx:Math.cos(dir)*v,dy:Math.sin(dir)*v,life:(range-offset)/v,t,dir,kind,ap});
   }
   leap(t){
@@ -594,6 +638,14 @@ class Battle{
       if(brick(c)||b.ap){
         this.map[i]='.';this.change++;t.bricks++;
         this.emit('debris',{...mid(i),brick:brick(c),gold:c==='f'});
+        // A wide AP nose straddling a seam can chip two plates across the
+        // same course of base armour. It never tunnels through a second row.
+        if(c==='h'&&b.ap){
+          const j=adjacentPlate(b,i);
+          if(this.map[j]==='h'){
+            this.map[j]='.';t.bricks++;this.emit('debris',{...mid(j),brick:false});
+          }
+        }
         // At close range the shell also clips the next brick across the tank's width.
         // A single-file breach is narrower than the tracks.
         if(i===cell&&brick(c)&&dist(t,b)<3.6){
@@ -615,7 +667,7 @@ class Battle{
       }else this.emit('spark',b);
       return true;
     }
-    for(const o of this.boxes)if(Math.abs(b.x-o.x)<.82&&Math.abs(b.y-o.y)<.82){
+    for(const o of this.boxes)if(hitsBox(b.x,b.y,o)){
       o.hp-=b.ap?2:1;o.hit=.15;this.emit('spark',b);
       if(o.hp<=0){
         this.boxes.splice(this.boxes.indexOf(o),1);this.emit('unbox',o);
@@ -709,7 +761,11 @@ class Battle{
         }
         if(keys.aim!=null)t.angle=keys.aim;
         if(keys.leap)this.leap(t);
-        if(keys.shoot&&!t.cd)this.fire(t,keys.assist!==false?this.guided(t,t.angle):t.angle,keys.repeat);
+        if(keys.shoot&&!t.cd&&t.ammo&&!t.fly){
+          const press=keys.taps?.[0],dir=press?.dir??t.angle;
+          const assist=press?.assist??(keys.assist!==false&&keys.aim==null);
+          this.fire(t,assist?this.guided(t,dir):dir,keys.repeat);
+        }
       }else{
         const a=t.ai;
         a.tick-=dt;a.wait-=dt;a.roam-=dt;a.hold-=dt;a.depart-=dt;
@@ -721,7 +777,7 @@ class Battle{
         const speed=(this.online||t.team?4.02+.066*this.l:4.09+.035*this.l)*a.v*(t.boost>0?1.48:1);
         vx=Math.cos(a.yaw)*speed;vy=Math.sin(a.yaw)*speed;
       }
-      t.face+=delta(t.face,t.angle)*(manual?TUNE.turn:.57);
+      t.face=manual?driverFace(t.face,t.angle):t.face+delta(t.face,t.angle)*.57;
       if(t.fly)continue;
       const x=t.x,y=t.y;
       if(vx||vy)this.move(t,vx*dt,vy*dt,manual);
@@ -740,9 +796,9 @@ class Battle{
       }
     }
     for(let i=this.shots.length-1;i>=0;i--){
-      const b=this.shots[i];b.life-=dt;b.x+=b.dx*dt;b.y+=b.dy*dt;
-      if(b.life<0){this.emit('expire',b);this.shots.splice(i,1)}
-      else if(this.contact(b))this.shots.splice(i,1);
+      const b=this.shots[i],flying=advanceShell(b);
+      if(this.contact(b))this.shots.splice(i,1);
+      else if(!flying){this.emit('expire',b);this.shots.splice(i,1)}
       if(this.result)return;
     }
     if(!this.time){

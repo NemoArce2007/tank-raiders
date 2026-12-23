@@ -92,6 +92,8 @@ test('the mobile pad stays fixed, reverses across its centre and releases indepe
   assert.equal(get('knob').style.transform,'translate3d(32px,0px,0)','left edge leaves room for the thumb');
   context.events.pointermove(touch(1,185,233));
   assert.equal(read('joy.dy'),0);
+  context.events.pointermove(touch(1,185,242));
+  assert.ok(read('joy.dy>.09 && joy.dx>.98'),'a six-degree adjustment should steer');
   context.events.pointermove(touch(1,120,180));
   assert.ok(Math.abs(read('joy.dy + joy.dx'))<.0001);
   assert.ok(Math.abs(read('Math.hypot(joy.dx,joy.dy)')-1)<.0001);
@@ -113,6 +115,56 @@ test('the mobile pad stays fixed, reverses across its centre and releases indepe
   assert.ok(read('joy.dx')>standard);
   context.events.pointercancel(touch(1,82));
   assert.equal(read('joy.id'), null);
+});
+
+test('two touch shots preserve their own directions as the thumb turns again before a frame',()=>{
+  const {context,get,click}=menu();
+  context.rememberPoses=()=>{};
+  const read=expr=>runInNewContext(expr,context);
+  click('start');
+  read('count=0;match.tanks=[match.hero];match.map.fill(".");match.hero.y=18');
+  const point=(id,x,y,target)=>({pointerType:'touch',pointerId:id,clientX:x,clientY:y,
+    currentTarget:target,preventDefault(){}});
+  get('stick').getBoundingClientRect=()=>({left:10,top:170,width:120,height:120});
+  get('knob').offsetWidth=60;
+  context.view.listeners.pointerdown(point(1,70,180,context.view));
+  const tap=id=>{
+    const e=point(id,580,250,get('fire'));
+    get('fire').listeners.pointerdown(e);context.events.pointerup(e);
+  };
+  tap(2);
+  context.events.pointermove(point(1,140,230));
+  tap(3);
+  context.events.pointermove(point(1,0,230));
+  read('for(let i=0;i<9;i++)simulation()');
+  assert.equal(read('match.shots[0].dir'),-Math.PI/2);
+  assert.equal(read('match.shots[1].dir'),0);
+  assert.equal(read('match.hero.angle'),Math.PI);
+  assert.equal(read('match.hero.fireDir'),0);
+  assert.ok(Math.abs(read('match.hero.x')-6.37)<1e-7);
+  assert.equal(read('match.hero.y'),18);
+});
+
+test('held fire follows the next turn and a quick mouse click keeps its exact bearing',()=>{
+  const {context,click}=menu();
+  context.rememberPoses=()=>{};context.scale=20;context.cam={x:7,y:18};
+  const read=expr=>runInNewContext(expr,context);
+  click('start');
+  read('count=0;cfg.auto=true;match.tanks=[match.hero];match.map.fill(".");match.hero.y=18');
+  const key=(code)=>context.events.keydown({code,preventDefault(){}});
+  key('KeyW');key('KeyJ');read('simulation()');
+  context.events.keyup({code:'KeyW'});key('KeyD');
+  read('for(let i=0;i<8;i++)simulation()');
+  assert.equal(read('match.shots[0].dir'),-Math.PI/2);
+  assert.equal(read('match.shots[1].dir'),0);
+  context.events.keyup({code:'KeyJ'});
+  const e={pointerType:'mouse',pointerId:1,button:0,buttons:1,currentTarget:context.view,
+    clientX:333.5,clientY:290,preventDefault(){}};
+  const target=read('mouseDir({x:333.5,y:290})');
+  context.view.listeners.pointerdown(e);context.events.pointerup(e);
+  read('for(let i=0;i<10;i++)simulation()');
+  assert.equal(read('match.shots[2].dir'),target);
+  assert.equal(read('match.hero.angle'),0);
 });
 
 test('two touch taps in one animation frame survive cooldown without becoming held fire',()=>{

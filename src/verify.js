@@ -38,9 +38,71 @@ test('camera coverage, unboosted travel, shell speed and reach',()=>{
  for(let n=0;n<54;n++)b.step({x:0,y:-1});
  assert.ok(Math.abs(p.y-(14.5-3.78))<.0001);
  b.step({shoot:true});const sh=b.shots[0];assert.ok(Math.abs(sh.dy+12.35)<1e-6);
- wait(b,36);assert.equal(b.shots.length,1);assert.ok(p.y-sh.y>8);b.step();assert.equal(b.shots.length,0);
+ wait(b,35);assert.equal(b.shots.length,1);assert.ok(p.y-sh.y<8.1);
+ b.step();assert.equal(b.shots.length,0);assert.ok(Math.abs(p.y-sh.y-8.1)<1e-8);
  for(const aspect of [[320,800],[932,430],[1366,768],[3840,960]]){
   const [x,y]=aspect,s=cameraScale(x,y);assert.ok(x/s<=43.001&&y/s<=25.001);
+ }
+});
+test('the full visible sector, including the arc and both edges, matches the assist test',()=>{
+ const b=new Battle(0,12),p=b.hero,e=b.tanks[3];
+ b.tanks=[p,e];b.map.fill('.');p.x=13;p.y=17;
+ const rad=Math.PI/180;
+ for(const axis of [0,179*rad,-179*rad])for(const side of [-1,1]){
+   for(const [d,degrees,lock] of [[2,11,true],[2,11.01,false],[8.1,11,true],[8.1,11.01,false],[8.101,4,false]]){
+     const dir=axis+side*degrees*rad;
+     e.x=p.x+d*Math.cos(dir);e.y=p.y+d*Math.sin(dir);
+     const error=b.guided(p,axis)-(lock?dir:axis);
+     assert.ok(Math.cos(error)>.999999999);
+   }
+ }
+});
+test('moving shots correct once without steering, slowing, following or overriding manual aim',()=>{
+ for(const control of [{},{assist:false},{aim:0}]){
+   const b=new Battle(0,20),p=b.hero,e=b.tanks[3];
+   b.tanks=[p,e];b.map.fill('.');p.x=10;p.y=15;e.x=16;e.y=16;e.ai.tick=100;
+   b.step({x:1,shoot:true,...control});
+   const sh=b.shots[0],expected=control.assist===false||control.aim===0?0:Math.atan2(1,6);
+   assert.equal(sh.dir,expected);assert.equal(p.fireDir,expected);
+   assert.equal(p.angle,0);assert.equal(p.face,0);assert.equal(p.x,10.07);
+   e.y=13;
+   for(let k=0;k<10;k++)b.step({x:-1});
+   assert.equal(p.angle,Math.PI);assert.equal(p.face,Math.PI);
+   assert.ok(Math.abs(p.walk-11*TUNE.drive*DT)<1e-8);
+   assert.equal(sh.dir,expected);assert.ok(Math.abs((sh.y-15)-(sh.x-10)*Math.tan(expected))<1e-8);
+ }
+});
+test('assist checks exposure, shield, cover and target priority even for AP',()=>{
+ const b=new Battle(1,77),p=b.hero,e=b.tanks[3],second=b.tanks[4],ally=b.tanks[1];
+ b.tanks=[p,e,ally];b.map.fill('.');p.x=6;p.y=15;e.x=12;e.y=16;
+ ally.x=10;ally.y=15.1;p.gun='ap';
+ const dir=Math.atan2(1,6);
+ assert.equal(b.guided(p,0),dir);
+ for(const cell of ['b','s','h','f','~']){
+   b.map[W*15+9]=cell;assert.equal(b.guided(p,0),cell==='~'?dir:0);
+ }
+ b.map[W*16+12]='g';assert.equal(b.guided(p,0),0);
+ e.reveal=1;assert.equal(b.guided(p,0),dir);
+ b.map.fill('.');e.reveal=0;
+ for(const key of ['ghost','protect','fly']){
+   e[key]=1;assert.equal(b.guided(p,0),0);e[key]=0;
+ }
+ second.x=10;second.y=14.7;b.tanks.push(second);
+ assert.equal(b.guided(p,0),Math.atan2(second.y-p.y,4));
+ b.boxes.push({hp:4,x:8,y:15});assert.equal(b.guided(p,0),0);
+ b.boxes[0].x=14;assert.equal(b.guided(p,0),Math.atan2(second.y-p.y,4));
+});
+test('ordinary and AP projectiles stop at their own range and hit on the last partial step',()=>{
+ for(const [gun,range] of [['',8.1],['ap',9.2]]){
+   const b=fixture(),p=b.hero;p.gun=gun;
+   let end;b.emit=(event,o)=>{if(event==='expire')end=o};
+   b.step({shoot:true});wait(b,45);
+   assert.ok(end&&Math.abs(p.y-end.y-range)<1e-8);
+   // The last fraction of a tick just crosses this cell boundary.
+   p.y=10+range-.005;b.map[W*9+14]='b';
+   b.step({shoot:true});wait(b,45);assert.equal(b.map[W*9+14],'.');
+   p.y=10+range+.005;b.map[W*9+14]='b';
+   b.step({shoot:true});wait(b,45);assert.equal(b.map[W*9+14],'b');
  }
 });
 test('fire intervals and first reload from empty magazine',()=>{
@@ -127,6 +189,25 @@ test('ordinary shots bounce and AP clears two steel layers one plate at a time',
  b.step({shoot:true});wait(b,20);assert.equal(b.map[gate-W],'.');assert.equal(b.bases[1].hp,4);
  b.step({shoot:true});wait(b,20);assert.equal(b.bases[1].hp,2);
  b.step({shoot:true});wait(b,20);assert.ok(b.left>118);assert.equal(b.result.win,0);
+});
+test('an AP hit across a base seam opens two adjacent plates in the outer layer only',()=>{
+ for(const side of [false,true]){
+   const b=new Battle(0,73),p=b.hero;b.tanks=[p];p.gun='ap';
+   p.x=side?7:13.75;p.y=side?1:7;p.angle=side?0:-Math.PI/2;
+   b.step({shoot:true});wait(b,28);
+   const holes=side?[10,W+10]:[3*W+13,3*W+14];
+   for(const i of holes){assert.equal(b.map[i],'.');assert.equal(b.map[i+(side?1:-W)],'h')}
+   assert.equal(p.bricks,2);assert.equal(b.bases[1].hp,4);assert.equal(b.open,false);
+ }
+});
+test('a glancing AP shot follows the face it crossed without chipping the row behind it',()=>{
+ const b=new Battle(0,73),p=b.hero;b.tanks=[p];p.gun='ap';
+ // Cross the front at (13.1,4) with more horizontal than vertical speed.
+ p.x=9.1;p.y=6;p.angle=Math.atan2(-2,4);
+ b.step({shoot:true,assist:false});wait(b,23);
+ assert.equal(b.map[3*W+13],'.');assert.equal(b.map[3*W+12],'.');
+ assert.equal(b.map[2*W+13],'h');assert.equal(b.map[2*W+12],'h');
+ assert.equal(p.bricks,2);assert.equal(b.bases[1].hp,4);
 });
 test('only collecting the shovel clears both forts without touching regular terrain',()=>{
  for(let i=0;i<6;i++){

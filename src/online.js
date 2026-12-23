@@ -190,7 +190,7 @@ class Friends{
     const m=match,now=performance.now();
     if(f.elapsed<m.elapsed)return;
     if(count>0&&f.count<=0){
-      sound('ready');input.taps=0;
+      sound('ready');input.taps.length=0;
       announce(m.hero.team?'红方 · 向下进攻蓝方基地':'蓝方 · 向上进攻红方基地',cream,2.3);
     }
     // The room owns the start signal. Animate the camera between countdown packets.
@@ -233,13 +233,14 @@ class Friends{
         t.x=goal.x;t.y=goal.y;t.face=goal.face;t.prevX=null;
       }
     });
-    m.shots=f.shots.map(([x,y,dir,kind,id])=>{
+    m.shots=f.shots.map(([x,y,dir,kind,id,life])=>{
       const ap=kind==='ap',v=ap?TUNE.ap:TUNE.shell;
-      return {x,y,dir,kind,t:m.tanks[id],ap,dx:Math.cos(dir)*v,dy:Math.sin(dir)*v};
+      return {x,y,dir,kind,life,t:m.tanks[id],ap,dx:Math.cos(dir)*v,dy:Math.sin(dir)*v};
     });
     for(const [kind,id,k,n] of f.events){
       if(typeof id!=='number'){onEvent(kind,id);continue}
       const o=id<6?m.tanks[id]:m.bases[id-6];
+      if(kind==='shot')o.fireDir=k;
       if(kind==='hit'||kind==='kill')onEvent(kind,{o,killer:m.tanks[k],n});
       else if(kind==='item')onEvent(kind,{...o,t:o,type:k});
       else onEvent(kind,o);
@@ -260,19 +261,20 @@ class Friends{
     }
     const now=performance.now(),age=(now-this.lastPacket)/1000;
     this.step++;
-    const fire=input.taps>0;
     updateInput();
-    const {x,y,aim,assist,leap}=input,repeat=cfg.auto&&!fire&&input.shoot;
-    const changed=!this.lastKeys||x!==this.lastKeys.x||y!==this.lastKeys.y||aim!==this.lastKeys.aim||repeat!==this.lastKeys.repeat;
+    const tap=input.taps[0],fire=!!tap&&input.shoot;
+    const {x,y,aim,leap}=input,assist=tap?.assist??input.assist,repeat=cfg.auto&&!fire&&input.shoot;
+    const changed=!this.lastKeys||x!==this.lastKeys.x||y!==this.lastKeys.y||aim!==this.lastKeys.aim||
+      assist!==this.lastKeys.assist||repeat!==this.lastKeys.repeat;
     if(fire||leap||changed||now-this.sentAt>120){
-      const packet={type:'input',round:match.round,seq:this.step,x,y,aim,assist,fire:fire&&input.shoot,repeat,jump:leap};
+      const packet={type:'input',round:match.round,seq:this.step,x,y,aim,assist,fire,shotAngle:tap?.dir,repeat,jump:leap};
       if(this.send(packet)){
         if(x||y)this.stopStep=0;
         else if(this.lastKeys?.x||this.lastKeys?.y)this.stopStep=this.step;
         this.lastKeys=packet;this.sentAt=now;
       }
     }
-    if(fire)input.taps--;
+    if(tap)input.taps.shift();
     input.leap=false;
     rememberPoses();
     // Predict just the local tracks. Hits, items, collisions and scoring
@@ -293,13 +295,13 @@ class Friends{
         if(match.clear(nx,ny)){t.x=nx;t.y=ny}
         else{t.x=goal.x;t.y=goal.y}
         t.angle=goal.angle;
-        t.face+=delta(t.face,t.angle)*TUNE.turn;
+        t.face=driverFace(t.face,t.angle);
       }else{
         t.x+=(target.x-t.x)*.34;t.y+=(target.y-t.y)*.34;
         t.face+=delta(t.face,target.face)*.44;
       }
     }
-    if(age<.06)for(const b of match.shots){b.x+=b.dx*DT;b.y+=b.dy*DT}
+    if(age<.06)match.shots=match.shots.filter(advanceShell);
   }
 }
 function openFriends(id){

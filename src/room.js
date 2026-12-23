@@ -76,8 +76,11 @@ class Room{
         this.game.tanks[m.seat].ack=[msg.seq,this.game.elapsed];
       c.x=finite(msg.x);c.y=finite(msg.y);c.aim=msg.aim==null?null:finite(msg.aim,Math.PI);
       c.assist=msg.assist!==false;c.hold=!!msg.repeat;
-      if(msg.cancel){c.taps=0;c.leap=false}
-      else if(msg.fire)tapFire(c);
+      if(msg.cancel){c.taps=[];c.leap=false}
+      else if(msg.fire){
+        const dir=Number.isFinite(msg.shotAngle)?finite(msg.shotAngle,Math.PI):undefined;
+        tapFire(c,this.game.tanks[m.seat].angle,dir);
+      }
       if(msg.jump)c.leap=true;
       m.lastInput=Date.now();
       return;
@@ -117,7 +120,8 @@ class Room{
     else if(kind==='kill')this.events.push([kind,o.o.id,o.killer?.id]);
     else if(kind==='item')this.events.push([kind,o.t.id,o.type]);
     else if(kind==='open')this.events.push([kind,o]);
-    else if(['shot','heal','jump','blast','spawn','boom'].includes(kind))this.events.push([kind,o.base?6+o.team:o.id]);
+    else if(kind==='shot')this.events.push([kind,o.id,short(o.fireDir)]);
+    else if(['heal','jump','blast','spawn','boom'].includes(kind))this.events.push([kind,o.base?6+o.team:o.id]);
     else if(['debris','expire','land','unbox','spark'].includes(kind))this.events.push([kind,{x:short(o.x),y:short(o.y),brick:o.brick,gold:o.gold}]);
     else if(kind==='supply'||kind==='tick')this.events.push([kind,{}]);
   }
@@ -134,7 +138,7 @@ class Room{
       tanks:g.tanks.map(t=>[short(t.x),short(t.y),short(t.face),short(t.angle),t.hp,t.max,short(t.walk),
         t.gun,t.ammo,short(t.reload),short(t.protect),short(t.dead),short(t.reveal),short(t.ghost),short(t.boost),
         +t.jump,short(t.fire),short(t.hit),+t.moving,t.fly?short(t.fly.p):null,t.kills,t.deaths,t.name,+t.player,t.streak,t.ack||null]),
-      shots:g.shots.map(b=>[short(b.x),short(b.y),short(b.dir),b.kind,b.t.id]),events:this.events};
+      shots:g.shots.map(b=>[short(b.x),short(b.y),short(b.dir),b.kind,b.t.id,short(b.life)]),events:this.events};
   }
   tick(now=Date.now()){
     if(!this.game){
@@ -150,8 +154,8 @@ class Room{
       for(const m of this.members)if(m.peer){
         if(now-m.lastInput>450)m.control={};
         const c=m.control;
-        c.shoot=c.taps>0||c.hold;
-        c.repeat=!c.taps&&c.hold;
+        c.shoot=!!c.taps?.length||c.hold;
+        c.repeat=!c.taps?.length&&c.hold;
         this.controls[m.seat]=c;
       }
       g.step({controls:this.controls});
